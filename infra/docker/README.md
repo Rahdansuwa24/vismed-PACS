@@ -5,14 +5,14 @@
 Buat direktori volume terlebih dahulu dengan user non-root (`pacs`, UID/GID `1000:1000`) sebelum menyalakan container agar tidak terjadi `PermissionError`:
 
 ```bash
+mkdir -p /home/pacs/pacs-data/orthanc-db /home/pacs/pacs-data/ftp_incoming
 cd ~/servers
-mkdir -p data/orthanc-db data/edan_incoming
 cp .env.docker.example .env
 cp apps/forwarder/.env.example apps/forwarder/.env
 ```
 
 Lalu isi:
-- `~/servers/.env`: `ORTHANC_USERNAME`, `ORTHANC_PASSWORD`, `OHIF_BUILD_DIR=/var/www/html/ohif`
+- `~/servers/.env`: `ORTHANC_USERNAME`, `ORTHANC_PASSWORD`, `OHIF_BUILD_DIR=/var/www/html/ohif`, `ORTHANC_DB_DIR=/home/pacs/pacs-data/orthanc-db`, `FTP_INCOMING_DIR=/home/pacs/pacs-data/ftp_incoming`
 - `~/servers/apps/forwarder/.env`:
   - `FTP_PORT=2121` (dipetakan ke port host `21:2121`)
   - `FTP_ROOT=/data/edan_incoming`

@@ -11,7 +11,7 @@ services:
       ORTHANC__REGISTERED_USERS: '{"${ORTHANC_USERNAME:?Set ORTHANC_USERNAME in .env}":"${ORTHANC_PASSWORD:?Set ORTHANC_PASSWORD in .env}"}'
     volumes:
       - ./infra/docker/orthanc/orthanc.json:/etc/orthanc/orthanc.json:ro
-      - ./data/orthanc-db:/var/lib/orthanc/db
+      - ${ORTHANC_DB_DIR:-./data/orthanc-db}:/var/lib/orthanc/db
 
   ohif:
     image: nginx:alpine
@@ -40,4 +40,4 @@ services:
       - "21:2121"
       - "60000-60010:60000-60010"
     volumes:
-      - ./data/edan_incoming:/data/edan_incoming
+      - ${FTP_INCOMING_DIR:-./data/ftp_incoming}:/data/edan_incoming
