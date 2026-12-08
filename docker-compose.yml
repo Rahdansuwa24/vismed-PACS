@@ -1,6 +1,6 @@
 services:
   orthanc:
-    image: orthancteam/orthanc:24.12.1
+    image: orthancteam/orthanc:26.11.1
     container_name: vismed-orthanc
     restart: unless-stopped
     ports:
