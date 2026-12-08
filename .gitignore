@@ -6,6 +6,8 @@ temp/
 
 # Runtime input/data directories
 data/ftp_incoming/
+data/orthanc-db/
+data/edan_incoming/
 
 # Dependency directories
 node_modules/

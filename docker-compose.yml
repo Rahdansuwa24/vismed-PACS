@@ -1,0 +1,43 @@
+services:
+  orthanc:
+    image: orthancteam/orthanc:24.12.1
+    container_name: vismed-orthanc
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8042:8042"
+      - "4242:4242"
+    environment:
+      ORTHANC__AUTHENTICATION_ENABLED: "true"
+      ORTHANC__REGISTERED_USERS: '{"${ORTHANC_USERNAME:?Set ORTHANC_USERNAME in .env}":"${ORTHANC_PASSWORD:?Set ORTHANC_PASSWORD in .env}"}'
+    volumes:
+      - ./infra/docker/orthanc/orthanc.json:/etc/orthanc/orthanc.json:ro
+      - ./data/orthanc-db:/var/lib/orthanc/db
+
+  ohif:
+    image: nginx:alpine
+    container_name: vismed-ohif
+    restart: unless-stopped
+    depends_on:
+      - orthanc
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ${OHIF_BUILD_DIR:-/var/www/html/ohif}:/usr/share/nginx/html/ohif:ro
+      - ./infra/docker/ohif/app-config.js:/usr/share/nginx/html/ohif/app-config.js:ro
+      - ./infra/docker/ohif/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+  ecg-forwarder:
+    build:
+      context: ./apps/forwarder
+      dockerfile: Dockerfile
+    container_name: vismed-ecg-forwarder
+    restart: unless-stopped
+    depends_on:
+      - orthanc
+    env_file:
+      - ./apps/forwarder/.env
+    ports:
+      - "21:2121"
+      - "60000-60010:60000-60010"
+    volumes:
+      - ./data/edan_incoming:/data/edan_incoming
