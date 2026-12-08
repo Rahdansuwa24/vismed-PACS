@@ -30,8 +30,8 @@ load_dotenv()
 
 WATCH_DIR = os.getenv("WATCH_DIR", r"D:\PA\EDAN\EDAN")
 ORTHANC_URL = os.getenv("ORTHANC_URL", "http://localhost:8042").rstrip("/")
-ORTHANC_USERNAME = os.getenv("ORTHANC_USERNAME", "orthanc")
-ORTHANC_PASSWORD = os.getenv("ORTHANC_PASSWORD", "orthanc")
+ORTHANC_USERNAME = os.getenv("ORTHANC_USERNAME", "")
+ORTHANC_PASSWORD = os.getenv("ORTHANC_PASSWORD", "")
 
 DICOM_AET = os.getenv("DICOM_AET", "VISMED_FORWARDER")
 DICOM_STATION_NAME = os.getenv("STATION_NAME", os.getenv("DICOM_STATION_NAME", "RUANG_EKG_1"))

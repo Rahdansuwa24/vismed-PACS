@@ -58,8 +58,8 @@ router.post("/upload-images", upload.array("images", 500), async (req, res) => {
         {
           headers: form.getHeaders(),
           auth: {
-            username: "orthanc",
-            password: "orthanc"
+            username: process.env.ORTHANC_USER || "",
+            password: process.env.ORTHANC_PASS || ""
           }
         }
       );

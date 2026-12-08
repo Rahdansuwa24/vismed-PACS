@@ -4,8 +4,8 @@ const path = require("path");
 
 const ORTHANC_HOST = "127.0.0.1";
 const ORTHANC_REST_PORT = "8042";
-const ORTHANC_USER = "orthanc";
-const ORTHANC_PASS = "orthanc";
+const ORTHANC_USER = process.env.ORTHANC_USER || "";
+const ORTHANC_PASS = process.env.ORTHANC_PASS || "";
 
 const PY_SCRIPT_PATH = "/home/pacs/servers/apps/dicom-gateway/routes/convert-dicom/make_video_dicom_jpeg.py";
 const PYTHON_PATH = "/home/pacs/servers/runtime/venvs/dicom-gateway-convert/bin/python";

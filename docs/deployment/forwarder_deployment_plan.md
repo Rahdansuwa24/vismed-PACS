@@ -50,7 +50,7 @@ Buka file `.env` di PC rumah sakit menggunakan **Notepad**, lalu sesuaikan path 
 WATCH_DIR=D:\PA\EDAN\EDAN
 
 # URL Orthanc PACS VM
-ORTHANC_URL=http://10.9.23.18:8042
+ORTHANC_URL=http://<PACS_VM_IP>:8042
 
 # URL Backend VisMed (Domain Hosting atau IP lokal backend)
 BACKEND_URL=http://localhost:3000

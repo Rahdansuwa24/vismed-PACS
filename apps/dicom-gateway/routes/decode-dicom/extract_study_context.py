@@ -71,8 +71,8 @@ def main():
         
     orthanc_cfg = params["orthanc"]
     orthanc_url = orthanc_cfg["url"].rstrip("/")
-    username = orthanc_cfg.get("username", "orthanc")
-    password = orthanc_cfg.get("password", "orthanc")
+    username = orthanc_cfg.get("username", "")
+    password = orthanc_cfg.get("password", "")
     
     study_instance_uid = params.get("studyInstanceUid")
     orthanc_study_id = params.get("orthancStudyId")

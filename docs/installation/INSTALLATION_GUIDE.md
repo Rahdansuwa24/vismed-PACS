@@ -1,6 +1,6 @@
 # Panduan Menjalankan & Integrasi Lingkungan Tunggal (Unified VM Environment)
 
-Dokumen ini menjelaskan konfigurasi dan cara menjalankan seluruh komponen **VisMed PACS & AI Gateway** di dalam satu lingkungan VM Linux (`10.9.23.18`), setelah penggabungan dari arsitektur terpisah (split-environment).
+Dokumen ini menjelaskan konfigurasi dan cara menjalankan seluruh komponen **VisMed PACS & AI Gateway** di dalam satu lingkungan VM Linux (`<PACS_VM_IP>`), setelah penggabungan dari arsitektur terpisah (split-environment).
 
 ---
 
@@ -15,7 +15,7 @@ Semua microservice berjalan secara lokal di dalam VM dan saling terhubung melalu
 | **DICOM Router & Decode**| `apps/dicom-gateway` | `4000` | Extractor DICOM context, video conversion, MCP, & Ollama Proxy |
 | **AI Vision Service** | `apps/ai-vision-service` | `5000` | FastAPI ONNX Model Inference (9 Model Klinis) |
 | **Orthanc PACS** | System Service | `8042` | Server DICOM & OHIF Web Viewer (`/ohif/viewer`) |
-| **Ollama LLM** | Host Jaringan Lokal | `10.9.23.205:11434` | Model `medgemma:4b` |
+| **Ollama LLM** | Host Jaringan Lokal | `<OLLAMA_HOST_IP>:11434` | Model `medgemma:4b` |
 | **ECG Forwarder** | `apps/forwarder` | Background | Monitor folder FTP, convert PDF -> DICOM/SIMRS |
 
 ---
@@ -27,23 +27,23 @@ Digunakan oleh `app.js` (Port 4000):
 ```env
 PORT=4000
 ORTHANC_URL=http://127.0.0.1:8042
-ORTHANC_USER=orthanc
-ORTHANC_PASS=orthanc
+ORTHANC_USER=<orthanc_username>
+ORTHANC_PASS=<orthanc_password>
 AI_CHATBOT_URL=http://127.0.0.1:3000/ai/chatbot
-DECODE_DICOM_PYTHON=/home/pacs/servers/runtime/venvs/dicom-gateway-convert/bin/python
-DICOM_MCP_COMMAND=/home/pacs/.local/bin/uv
+DECODE_DICOM_PYTHON=/path/to/runtime/venvs/dicom-gateway-convert/bin/python
+DICOM_MCP_COMMAND=/path/to/.local/bin/uv
 DICOM_MCP_ARGS=run dicom-mcp configuration.yaml --transport stdio
-DICOM_MCP_CWD=/home/pacs/dicom-mcp/dicom-mcp
+DICOM_MCP_CWD=/path/to/dicom-mcp/dicom-mcp
 ```
 
 ### B. Backend VisMed (`apps/backend-vismed/.env`)
 Digunakan oleh `backend-vismed` (Port 3000):
 ```env
 PORT=3000
-PACS_URL=http://10.9.23.18
-OHIF_VIEWER_URL=http://10.9.23.18/ohif/viewer
-ORTHANC_USERNAME=orthanc
-ORTHANC_PASSWORD=orthanc
+PACS_URL=http://<PACS_VM_IP>
+OHIF_VIEWER_URL=http://<PACS_VM_IP>/ohif/viewer
+ORTHANC_USERNAME=<orthanc_username>
+ORTHANC_PASSWORD=<orthanc_password>
 NODE_ENV=development
 REQUEST_BODY_LIMIT=50mb
 
@@ -69,19 +69,19 @@ DICOM_CONTEXT_MAX_STUDIES=3
 ```env
 VISION_MAX_FILES=8
 VISION_MAX_FILE_BYTES=12582912
-VISION_MODEL_DIR=/home/pacs/servers/models
+VISION_MODEL_DIR=/path/to/models
 ```
 
 ### D. ECG Forwarder (`apps/forwarder/.env`)
 ```env
-WATCH_DIR=/home/pacs/servers/data/ftp_incoming
+WATCH_DIR=/path/to/data/ftp_incoming
 ORTHANC_URL=http://127.0.0.1:8042
-ORTHANC_USERNAME=orthanc
-ORTHANC_PASSWORD=orthanc
+ORTHANC_USERNAME=<orthanc_username>
+ORTHANC_PASSWORD=<orthanc_password>
 BACKEND_URL=http://127.0.0.1:3000
 STATION_NAME=RUANG_EKG_1
 DICOM_AET=VISMED_FORWARDER
-DICOM_INSTITUTION_NAME=RSI_SURABAYA
+DICOM_INSTITUTION_NAME=<HOSPITAL_NAME>
 ```
 
 ---
@@ -243,7 +243,7 @@ ORTHANC_URL=http://orthanc:8042
 WATCH_DIR=/data/ftp_incoming
 ```
 
-Jika Orthanc dan Ollama masih berjalan di host VM atau host jaringan lain, gunakan alamat host/jaringan yang stabil, misalnya `http://10.9.23.18:8042` untuk Orthanc host atau `http://10.9.23.205:11434` untuk Ollama.
+Jika Orthanc dan Ollama masih berjalan di host VM atau host jaringan lain, gunakan alamat host/jaringan yang stabil, misalnya `http://<PACS_VM_IP>:8042` untuk Orthanc host atau `http://<OLLAMA_HOST_IP>:11434` untuk Ollama.
 
 ### 6.4. Contoh `docker-compose.yml` Awal
 
@@ -258,7 +258,7 @@ services:
     ports:
       - "5173:5173"
     environment:
-      VITE_API_BASE_URL: http://10.9.23.18:3000
+      VITE_API_BASE_URL: http://<PACS_VM_IP>:3000
     depends_on:
       - backend-vismed
 

@@ -16,14 +16,16 @@ if [ ! -f "${TARGET}.bak" ]; then
   cp "$TARGET" "${TARGET}.bak"
 fi
 
-python3 -c '
+PACS_BASE_URL="${PACS_URL:-http://<PACS_VM_IP>}" python3 -c '
+import os
 path = "/var/www/html/ohif/app-config.js"
+pacs_url = os.environ["PACS_BASE_URL"].rstrip("/")
 with open(path, "r") as f:
     content = f.read()
 
 # 1. Patch the transform function to avoid double-slash path duplication
-target_transform = "transform:o=>o.replace(\"http://10.9.23.18\",\"\")"
-replacement_transform = "transform:o=>o.replace(\"http://10.9.23.18\",\"\").replace(/^\/dicom-web\/studies\/[^/]+\\//, \"\")"
+target_transform = f"transform:o=>o.replace(\"{pacs_url}\",\"\")"
+replacement_transform = f"transform:o=>o.replace(\"{pacs_url}\",\"\").replace(/^\\/dicom-web\\/studies\\/[^/]+\\//, \"\")"
 
 # 2. Add video configuration near pdf under singlepart option
 target_singlepart = "singlepart:\"bulkdata,pdf\""

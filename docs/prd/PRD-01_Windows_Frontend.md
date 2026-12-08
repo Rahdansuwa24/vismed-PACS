@@ -24,7 +24,7 @@ Bertugas sebagai antarmuka visual (UI) bagi para dokter.
 Ini adalah server utama di komputer Windows. Endpoint yang dikelola meliputi:
 *   **Orthanc Proxy & DICOM:** Mengambil dan melayani data gambar dari server Orthanc lokal.
 *   **Modality Worklist (MWL):** Melayani data pasien.
-*   **Pemindahan Fitur AI:** *Endpoint* untuk menghubungi Ollama LLM telah dihapus dari server Windows ini untuk mencegah *Request Timeout*. Pemanggilan *chat* AI kini diarahkan langsung ke VM `10.9.23.18:4000`.
+*   **Pemindahan Fitur AI:** *Endpoint* untuk menghubungi Ollama LLM telah dihapus dari server Windows ini untuk mencegah *Request Timeout*. Pemanggilan *chat* AI kini diarahkan langsung ke VM `<PACS_VM_IP>:4000`.
 
 ---
 
@@ -47,12 +47,12 @@ Arsitektur ini memastikan Frontend React tidak mengalami *timeout* saat memanggi
          │
          │ HTTP API (Khusus Analisis & Chat AI)
 ┌────────▼─────────────────────────────────────┐
-│                                VM 10.9.23.18 │
+│                            VM <PACS_VM_IP>     │
 │   AI Microservice Backend (Node.js)          │
 │   Port: 4000                                 │
 │        │                                     │
 │        ├──────► ONNX Vision (Port: 5000)     │
 │        │                                     │
-│        └──────► Ollama LLM (10.9.23.205)     │
+│        └──────► Ollama LLM (<OLLAMA_HOST_IP>)│
 └──────────────────────────────────────────────┘
 ```

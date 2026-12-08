@@ -102,7 +102,7 @@ function stripRawPercentages(text) {
 }
 
 const OLLAMA_HOST = normalizeOllamaHost(
-  process.env.OLLAMA_HOST || "http://10.9.23.205:11434/api"
+  process.env.OLLAMA_HOST || "http://127.0.0.1:11434/api"
 );
 const OLLAMA_MODEL = (
   process.env.OLLAMA_MODEL || "MedAIBase/MedGemma1.5:4b"
@@ -133,8 +133,8 @@ const VISMED_AI_URL = normalizeBaseUrl(
 const ORTHANC_URL = normalizeBaseUrl(
   process.env.ORTHANC_URL || "http://127.0.0.1:8042"
 );
-const ORTHANC_USERNAME = process.env.ORTHANC_USERNAME || "orthanc";
-const ORTHANC_PASSWORD = process.env.ORTHANC_PASSWORD || "orthanc";
+const ORTHANC_USERNAME = process.env.ORTHANC_USERNAME || "";
+const ORTHANC_PASSWORD = process.env.ORTHANC_PASSWORD || "";
 const PACS_URL = normalizeBaseUrl(process.env.PACS_URL);
 const OHIF_VIEWER_URL = (() => {
   const raw = process.env.OHIF_VIEWER_URL || (PACS_URL ? `${PACS_URL}/ohif/viewer` : "");

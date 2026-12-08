@@ -1,18 +1,24 @@
+import os
 import urllib.request
 import json
 import base64
 
+ORTHANC_URL = os.getenv("ORTHANC_URL", "http://localhost:8042").rstrip("/")
+ORTHANC_USERNAME = os.getenv("ORTHANC_USERNAME", "")
+ORTHANC_PASSWORD = os.getenv("ORTHANC_PASSWORD", "")
+
 def make_request(url):
     req = urllib.request.Request(url)
-    auth_str = "orthanc:orthanc"
-    auth_b64 = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
-    req.add_header("Authorization", f"Basic {auth_b64}")
+    if ORTHANC_USERNAME or ORTHANC_PASSWORD:
+        auth_str = f"{ORTHANC_USERNAME}:{ORTHANC_PASSWORD}"
+        auth_b64 = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
+        req.add_header("Authorization", f"Basic {auth_b64}")
     with urllib.request.urlopen(req) as response:
         return json.loads(response.read().decode("utf-8"))
 
 def main():
     try:
-        studies = make_request("http://localhost:8042/studies?expand")
+        studies = make_request(f"{ORTHANC_URL}/studies?expand")
         for study in studies:
             study_id = study.get("ID")
             patient_name = study.get("PatientMainDicomTags", {}).get("PatientName", "Unknown")
@@ -25,7 +31,7 @@ def main():
             series_ids = study.get("Series", [])
             for s_id in series_ids:
                 try:
-                    s_data = make_request(f"http://localhost:8042/series/{s_id}")
+                    s_data = make_request(f"{ORTHANC_URL}/series/{s_id}")
                     mod = s_data.get("MainDicomTags", {}).get("Modality")
                     if mod:
                         modalities.add(mod)

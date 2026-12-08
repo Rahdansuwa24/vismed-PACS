@@ -9,14 +9,14 @@
 ---
 
 ## 1. Ringkasan Sistem
-Lingkungan **VM Linux (`10.9.23.18`)** bertindak sebagai **AI Microservice Backend**. Semua *endpoint* standar (MWL, Orthanc) tetap dikelola oleh Windows. VM ini dihidupkan khusus untuk mengambil alih tugas berat: menjadi penghubung langsung (*proxy*) ke Ollama LLM agar bebas *Timeout*, dan menjalankan inferensi *Vision AI* (ONNX) untuk mendeteksi penyakit dari gambar DICOM.
+Lingkungan **VM Linux (`<PACS_VM_IP>`)** bertindak sebagai **AI Microservice Backend**. Semua *endpoint* standar (MWL, Orthanc) tetap dikelola oleh Windows. VM ini dihidupkan khusus untuk mengambil alih tugas berat: menjadi penghubung langsung (*proxy*) ke Ollama LLM agar bebas *Timeout*, dan menjalankan inferensi *Vision AI* (ONNX) untuk mendeteksi penyakit dari gambar DICOM.
 
 ---
 
 ## 2. Microservice 1: Node.js AI Backend (Port: 4000)
 Ini adalah "Jembatan AI" yang menggantikan peran *chat* dari Backend Windows lama.
 *   **Menerima Permintaan AI Windows:** Endpoint `/api/chat` di Windows telah dipindahkan ke mari. Saat Frontend butuh *chat* Ollama, ia langsung menembak ke port `4000` di VM ini.
-*   **Integrasi RAG & Ollama:** Node.js di VM ini berkomunikasi dengan server LLM di `10.9.23.205`. Karena berada di jaringan yang sama (*low latency*), *Response Time* jauh lebih cepat dan batas *Timeout* Node.js dapat dilonggarkan tanpa mengganggu server utama Windows.
+*   **Integrasi RAG & Ollama:** Node.js di VM ini berkomunikasi dengan server LLM di `<OLLAMA_HOST_IP>`. Karena berada di jaringan yang sama (*low latency*), *Response Time* jauh lebih cepat dan batas *Timeout* Node.js dapat dilonggarkan tanpa mengganggu server utama Windows.
 *   **Smart DICOM Router:** Mengekstrak *header* DICOM untuk mendelegasikan tugas deteksi gambar ke ONNX.
 
 ---

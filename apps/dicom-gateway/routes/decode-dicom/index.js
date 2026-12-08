@@ -139,8 +139,8 @@ async function analyzeWithOnnx(images, domain = "xray") {
 
       if (["ecg", "ct_brain", "ct_chest", "xray"].includes(domain) || images[i].mediaType === "waveform") {
         const orthancUrl = process.env.ORTHANC_URL || "http://127.0.0.1:8042";
-        const username = process.env.ORTHANC_USER || "orthanc";
-        const password = process.env.ORTHANC_PASS || "orthanc";
+        const username = process.env.ORTHANC_USER || "";
+        const password = process.env.ORTHANC_PASS || "";
         const auth_b64 = Buffer.from(`${username}:${password}`).toString("base64");
 
         const instanceId = images[i].orthancInstanceId || images[i].source?.orthancInstanceId;
@@ -240,8 +240,8 @@ function buildExtractorPayload(reqBody, forceImages) {
     jpegQuality: safeInt(reqBody?.jpegQuality, 70, 30, 95),
     orthanc: {
       url: process.env.ORTHANC_URL || "http://127.0.0.1:8042",
-      username: process.env.ORTHANC_USER || "orthanc",
-      password: process.env.ORTHANC_PASS || "orthanc",
+      username: process.env.ORTHANC_USER || "",
+      password: process.env.ORTHANC_PASS || "",
     },
   };
 }

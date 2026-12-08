@@ -167,7 +167,7 @@ export default function EcgForwarder() {
               <div className="ecgF_infoItem">
                 <span className="ecgF_infoLabel">Orthanc PACS Endpoint</span>
                 <span className="ecgF_infoValue">
-                  {status.config?.orthancUrl || "http://10.9.23.18:8042"}
+                  {status.config?.orthancUrl || "http://localhost:8042"}
                 </span>
               </div>
               <div className="ecgF_infoItem">

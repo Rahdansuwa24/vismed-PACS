@@ -199,8 +199,8 @@ router.get("/patient-view", async (req, res) => {
 
   try {
     const ORTHANC_URL = process.env.ORTHANC_URL || "http://127.0.0.1:8042";
-    const ORTHANC_USERNAME = process.env.ORTHANC_USERNAME || "orthanc";
-    const ORTHANC_PASSWORD = process.env.ORTHANC_PASSWORD || "orthanc";
+    const ORTHANC_USERNAME = process.env.ORTHANC_USERNAME || "";
+    const ORTHANC_PASSWORD = process.env.ORTHANC_PASSWORD || "";
 
     // 1. Find studies in Orthanc
     console.log(`[PACS patient-view] Finding studies for PatientID: ${patientID}`);

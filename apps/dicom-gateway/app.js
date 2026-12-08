@@ -26,7 +26,8 @@ const ollamaProxy = express.Router();
 ollamaProxy.use(async (req, res) => {
   try {
     const cleanUrl = req.url.replace(/^\/api/, "");
-    const targetUrl = `http://10.9.23.205:11434/api${cleanUrl}`;
+    const ollamaHost = (process.env.OLLAMA_HOST || "http://127.0.0.1:11434/api").replace(/\/+$/, "");
+    const targetUrl = `${ollamaHost}${cleanUrl}`;
     const response = await axios({
       method: req.method,
       url: targetUrl,
