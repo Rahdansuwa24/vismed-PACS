@@ -4,9 +4,29 @@ var axios = require("axios");
 const multer = require("multer");
 const FormData = require("form-data");
 const fs = require("fs");
-const upload = multer({ dest: "tmp/" });
+const os = require("os");
+const path = require("path");
 const PACS_URL = process.env.PACS_URL;
 const endpoint = process.env.ENDPOINT || process.env.endpoint;
+const uploadTempDir = process.env.UPLOAD_TEMP_DIR || path.join(os.tmpdir(), "vismed-pacs-uploads");
+const maxUploadBytes = Number(process.env.MAX_VIDEO_UPLOAD_BYTES) || 500 * 1024 * 1024;
+const allowedVideoExtensions = new Set([".mp4", ".mov", ".avi", ".mkv", ".mpeg", ".mpg", ".webm"]);
+
+fs.mkdirSync(uploadTempDir, { recursive: true });
+
+const upload = multer({
+  dest: uploadTempDir,
+  limits: { fileSize: maxUploadBytes },
+  fileFilter(req, file, callback) {
+    const extension = path.extname(file.originalname || "").toLowerCase();
+    if (!file.mimetype?.startsWith("video/") || !allowedVideoExtensions.has(extension)) {
+      const error = new Error("Format file harus berupa video yang didukung.");
+      error.statusCode = 415;
+      return callback(error);
+    }
+    callback(null, true);
+  },
+});
 
 function getBodyValue(body, key) {
   const value = body?.[key];
@@ -55,16 +75,21 @@ router.get("/get-mwl", async function (req, res) {
   }
 });
 
-router.post("/upload-videos", upload.single("video"), async (req, res) => {
+router.post("/upload-videos", (req, res, next) => {
+  upload.single("video")(req, res, (error) => {
+    if (!error) return next();
+    const status = error.code === "LIMIT_FILE_SIZE" ? 413 : error.statusCode || 400;
+    return res.status(status).json({
+      error: status === 413 ? "Ukuran video melebihi batas upload." : error.message,
+    });
+  });
+}, async (req, res) => {
   let tempPath = req.file?.path;
 
   try {
     if (!req.file) {
       return res.status(400).json({ error: "No video uploaded" });
     }
-
-    console.log("WINDOWS FILE:", req.file);
-    console.log("WINDOWS BODY:", req.body);
 
     if (!endpoint) {
       return res.status(500).json({ error: "ENDPOINT belum dikonfigurasi" });
@@ -91,9 +116,13 @@ router.post("/upload-videos", upload.single("video"), async (req, res) => {
     form.append("bodypart", metadata.bodypart);
     form.append("date", metadata.date);
     form.append("time", metadata.time);
+    for (const field of ["accessionNumber", "patientDOB", "patientSex", "seriesDescription"]) {
+      const value = getBodyValue(req.body, field);
+      if (value) form.append(field, value);
+    }
 
     const response = await axios.post(
-     `${endpoint}/upload-video` ,
+      `${endpoint.replace(/\/$/, "")}/upload-video`,
       form,
       {
         headers: form.getHeaders(),
@@ -102,29 +131,26 @@ router.post("/upload-videos", upload.single("video"), async (req, res) => {
       }
     );
 
-    res.json(response.data);
+    return res.json(response.data);
 
   } catch (err) {
-    console.error("❌ FULL ERROR:");
-
-  if (err.response) {
-    console.error("STATUS:", err.response.status);
-    console.error("DATA:", err.response.data);
-  } else {
-    console.error(err.message);
-  }
-
-  res.status(500).json({
-    error: err.response?.data || err.message
-  });
+    console.error("Video forwarding failed:", err.message);
+    const status = err.response?.status || err.statusCode || 500;
+    const data = err.response?.data;
+    return res.status(status).json(
+      data && typeof data === "object" ? data : { error: data || err.message }
+    );
 
   } finally {
     if (tempPath && fs.existsSync(tempPath)) {
-      fs.unlinkSync(tempPath);
+      try {
+        fs.unlinkSync(tempPath);
+      } catch (error) {
+        console.error("Unable to remove temporary upload:", error.message);
+      }
     }
   }
 });
-const path = require("path");
 
 // ECG Forwarder state
 let lastEcgHeartbeat = null;

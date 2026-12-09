@@ -2,6 +2,7 @@ import sys
 import os
 import json
 import argparse
+import math
 
 import pydicom
 from pydicom.dataset import FileDataset, FileMetaDataset
@@ -19,6 +20,23 @@ TRANSFER_SYNTAX = "1.2.840.10008.1.2.4.102"
 
 
 def make_dicom(p: dict):
+    try:
+        width = int(p["width"])
+        height = int(p["height"])
+        total_frames = int(p["totalFrames"])
+        fps = float(p["fps"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("width, height, totalFrames, and fps must be valid numbers") from error
+
+    if width <= 0 or height <= 0 or total_frames <= 0:
+        raise ValueError("width, height, and totalFrames must be positive")
+    if not math.isfinite(fps) or fps <= 0:
+        raise ValueError("fps must be positive")
+
+    required_fields = ("patientName", "patientID", "modality", "bodypart", "date", "time")
+    missing_fields = [field for field in required_fields if not str(p.get(field, "")).strip()]
+    if missing_fields:
+        raise ValueError(f"Missing required DICOM metadata: {', '.join(missing_fields)}")
 
     # ─────────────────────────────────────────────────────────
     # READ MP4
@@ -51,14 +69,11 @@ def make_dicom(p: dict):
         preamble=b"\0" * 128
     )
 
-    ds.is_little_endian = True
-    ds.is_implicit_VR = False
-
     # ─────────────────────────────────────────────────────────
     # PATIENT
     # ─────────────────────────────────────────────────────────
-    ds.PatientName = p.get("patientName", "ANONYMOUS")
-    ds.PatientID = p.get("patientID", "UNKNOWN")
+    ds.PatientName = p["patientName"]
+    ds.PatientID = p["patientID"]
     ds.PatientBirthDate = p.get("patientDOB", "")
     ds.PatientSex = p.get("patientSex", "")
 
@@ -86,10 +101,9 @@ def make_dicom(p: dict):
 
     ds.SeriesNumber = "1"
 
-    # HARDCODE XC
-    ds.Modality = "ES"
+    ds.Modality = p.get("modality") or "ES"
 
-    ds.SeriesDescription = "Endoscopy Video"
+    ds.SeriesDescription = p.get("seriesDescription") or "Endoscopy Video"
 
     ds.BodyPartExamined = p.get("bodypart", "")
 
@@ -143,13 +157,6 @@ def make_dicom(p: dict):
     # ─────────────────────────────────────────────────────────
     # VIDEO
     # ─────────────────────────────────────────────────────────
-    width = int(p["width"])
-    height = int(p["height"])
-
-    fps = float(p["fps"])
-
-    total_frames = int(p["totalFrames"])
-
     frame_time = round(1000 / fps, 4)
 
     ds.Rows = height
@@ -206,7 +213,7 @@ def make_dicom(p: dict):
     pydicom.dcmwrite(
         p["dcmPath"],
         ds,
-        write_like_original=False
+        enforce_file_format=True
     )
 
     size_mb = os.path.getsize(

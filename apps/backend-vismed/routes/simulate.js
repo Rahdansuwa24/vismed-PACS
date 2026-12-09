@@ -123,11 +123,11 @@ router.post("/kirim-mwl", async function (req, res) {
       });
     }
 
-    savePatientToDatabase(req.body);
-
     const response = await axios.post(`${endpoint}/mwl-post`, normalized, {
       headers: { "Content-Type": "application/json" },
     });
+
+    savePatientToDatabase(req.body);
 
     if (wantsHtml(req)) {
       return res.send(`
