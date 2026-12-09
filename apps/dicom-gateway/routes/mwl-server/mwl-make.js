@@ -1,118 +1,151 @@
 const express = require("express");
 const fs = require("fs");
-const { execSync } = require("child_process");
+const os = require("os");
+const path = require("path");
+const { spawnSync } = require("child_process");
 
-const router = express.Router();
-
-const WORKLIST_DIR = "/var/lib/orthanc/worklists";
-
-// 🔧 Helper
-function formatDate(d) {
-  return (d || "2000-01-01").replaceAll("-", "");
+function cleanDicomValue(value) {
+  return String(value ?? "")
+    .replace(/[\r\n]/g, " ")
+    .replace(/[\[\]]/g, " ")
+    .trim();
 }
 
-// Format Time
-function formatTime(t) {
-  if (!t) return "100000";
-  const clean = t.replaceAll(":", "");
-  return clean.padEnd(6, "0"); // wajib HHMMSS
+function safeFileSegment(value) {
+  return String(value ?? "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
 }
 
-// Format Name
-function formatName(name) {
-  return (name || "TEST PATIENT")
-    .trim()
-    .replace(/\s+/g, "^");
+function formatDate(value, fieldName) {
+  const date = String(value || "").replaceAll("-", "");
+  if (!/^\d{8}$/.test(date)) {
+    const error = new Error(`${fieldName} harus berformat YYYYMMDD atau YYYY-MM-DD`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return date;
 }
 
-// Endpoint
-router.post("/mwl-post", (req, res) => {
-  const data = req.body;
+function formatTime(value) {
+  let time = String(value || "").replaceAll(":", "");
+  if (/^\d{4}$/.test(time)) time += "00";
+  if (
+    !/^\d{6}$/.test(time) ||
+    Number(time.slice(0, 2)) > 23 ||
+    Number(time.slice(2, 4)) > 59 ||
+    Number(time.slice(4, 6)) > 59
+  ) {
+    const error = new Error("scheduleTime harus berformat HHMMSS atau HH:MM");
+    error.statusCode = 400;
+    throw error;
+  }
+  return time;
+}
 
-  console.log("DATA MASUK:", data);
+function formatName(value) {
+  return cleanDicomValue(value).replace(/\s+/g, "^");
+}
 
-  try {
-    const uid = `1.2.826.0.1.3680043.2.1125.${Date.now()}.${Math.floor(Math.random()*100000)}`;
-    const fileName = data.accessionNumber ? `mwl-${data.accessionNumber}` : `mwl-${Date.now()}`;
+function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {}) {
+  const router = express.Router();
 
-    const txtPath = `/tmp/${fileName}.txt`;
-    const wlPath = `${WORKLIST_DIR}/${fileName}.wl`;
+  router.post("/mwl-post", (req, res) => {
+    const data = req.body || {};
+    const worklistDir = env.WORKLIST_DIR || "/var/lib/orthanc/worklists";
+    const tempRoot = env.MWL_TEMP_DIR || os.tmpdir();
+    const dump2dcmPath = env.DUMP2DCM_PATH || "dump2dcm";
+    const accession = cleanDicomValue(data.accessionNumber);
+    const fileName = `mwl-${safeFileSegment(accession) || `generated-${Date.now()}`}`;
+    let tempDirectory;
+    let temporaryWorklistPath;
 
-    // Hapus berkas lama dengan nomor aksesi yang sama agar tidak duplikat
-    if (data.accessionNumber) {
-      try {
-        const files = fs.readdirSync(WORKLIST_DIR);
-        for (const file of files) {
-          if (file.endsWith(".wl") && file !== `${fileName}.wl`) {
-            const filePath = `${WORKLIST_DIR}/${file}`;
-            const buf = fs.readFileSync(filePath);
-            if (buf.includes(data.accessionNumber)) {
-              fs.unlinkSync(filePath);
-              console.log("Menghapus berkas duplikat lama:", file);
-            }
-          }
-        }
-      } catch (err) {
-        console.error("Gagal membersihkan duplikat:", err.message);
+    try {
+      const missingFields = [
+        "patientID",
+        "patientName",
+        "birthDate",
+        "accessionNumber",
+        "scheduleDate",
+        "scheduleTime",
+      ].filter((field) => !cleanDicomValue(data[field]));
+      if (missingFields.length) {
+        return res.status(400).json({
+          error: `Metadata wajib belum lengkap: ${missingFields.join(", ")}`,
+        });
       }
-    }
 
-    const birthDate = formatDate(data.birthDate);
-    const scheduleDate = formatDate(data.scheduleDate);
-    const scheduleTime = formatTime(data.scheduleTime);
+      fs.mkdirSync(worklistDir, { recursive: true });
+      fs.mkdirSync(tempRoot, { recursive: true });
+      tempDirectory = fs.mkdtempSync(path.join(tempRoot, "vismed-mwl-"));
+      const txtPath = path.join(tempDirectory, `${fileName}.txt`);
+      temporaryWorklistPath = path.join(tempDirectory, `${fileName}.wl`);
+      const outputWorklistPath = path.join(worklistDir, `${fileName}.wl`);
+      const patientName = formatName(data.patientName);
+      const radiologist = formatName(data.radiologist || "DOC^TEST");
+      const room = cleanDicomValue(data.room || "ROOM1");
+      const modality = cleanDicomValue(data.modality || "CT").toUpperCase();
+      const procedure = cleanDicomValue(data.procedureDesc || "CT SCAN");
 
-    const patientName = formatName(data.patientName);
-    const technologistName = formatName(data.technologist1 || "DOC^TEST");
-    const radiologistName = formatName(data.radiologist || "DOC^TEST");
-    const room = data.room || "ROOM1";
-
-    const content = `
+      const content = `
 (0008,0016) UI [1.2.840.10008.5.1.4.31]
 (0008,0052) CS [WORKLIST]
-
-(0008,0060) CS [${data.modality || "CT"}]
-(0008,0050) SH [${data.accessionNumber || "ACC001"}]
-
+(0008,0060) CS [${modality}]
+(0008,0050) SH [${accession}]
 (0010,0010) PN [${patientName}]
-(0010,0020) LO [${data.patientID || "P001"}]
-(0010,0030) DA [${birthDate}]
-(0010,0040) CS [${data.sex || "M"}]
-
-(0032,1060) LO [${data.procedureDesc || "CT SCAN"}]
-
+(0010,0020) LO [${cleanDicomValue(data.patientID)}]
+(0010,0030) DA [${formatDate(data.birthDate, "birthDate")}]
+(0010,0040) CS [${cleanDicomValue(data.sex || "M")}]
+(0032,1060) LO [${procedure}]
 (0040,0100) SQ
   (fffe,e000)
-    (0008,0060) CS [${data.modality || "CT"}]
-    (0040,0001) AE [${data.aet || "MODALITY1"}]
-    (0040,0002) DA [${scheduleDate}]
-    (0040,0003) TM [${scheduleTime}]
-    (0040,0006) PN [${radiologistName}]
+    (0008,0060) CS [${modality}]
+    (0040,0001) AE [${cleanDicomValue(data.aet || "MODALITY1")}]
+    (0040,0002) DA [${formatDate(data.scheduleDate, "scheduleDate")}]
+    (0040,0003) TM [${formatTime(data.scheduleTime)}]
+    (0040,0006) PN [${radiologist}]
     (0040,0010) LO [${room}]
-    (0040,0007) LO [${data.procedureDesc || "CT SCAN"}]
+    (0040,0007) LO [${procedure}]
     (0040,0009) SH [SPS${Date.now()}]
   (fffe,e00d)
 (fffe,e0dd)
 `;
 
-    // Simpan TXT
-    fs.writeFileSync(txtPath, content);
+      fs.writeFileSync(txtPath, content, { encoding: "utf8", flag: "wx" });
+      const result = runCommand(dump2dcmPath, ["-g", txtPath, temporaryWorklistPath], {
+        encoding: "utf8",
+        timeout: Number(env.MWL_TOOL_TIMEOUT_MS) || 30000,
+        maxBuffer: 5 * 1024 * 1024,
+      });
 
-    // Convert ke DICOM (.wl)
-    execSync(`/usr/bin/dump2dcm -g ${txtPath} ${wlPath}`, {
-      stdio: "inherit",
-    });
+      if (result.error || result.status !== 0 || !fs.existsSync(temporaryWorklistPath)) {
+        const detail = result.error?.message || result.stderr?.trim();
+        return res.status(500).json({
+          error: "Gagal mengonversi metadata MWL ke DICOM",
+          detail: detail || "dump2dcm tidak menghasilkan file .wl",
+        });
+      }
 
-    console.log("MWL dibuat:", wlPath);
+      fs.renameSync(temporaryWorklistPath, outputWorklistPath);
+      return res.json({ status: "OK", file: outputWorklistPath });
+    } catch (error) {
+      console.error("MWL creation failed:", error.message);
+      return res.status(error.statusCode || 500).json({
+        error: error.statusCode === 400 ? error.message : "Gagal membuat MWL",
+        detail: error.message,
+      });
+    } finally {
+      if (tempDirectory) {
+        try {
+          fs.rmSync(tempDirectory, { recursive: true, force: true });
+        } catch (error) {
+          console.error("Unable to remove temporary MWL files:", error.message);
+        }
+      }
+    }
+  });
 
-    res.send({
-      status: "OK",
-      file: wlPath
-    });
+  return router;
+}
 
-  } catch (err) {
-    console.error("ERROR DICOM:", err.message);
-    res.status(500).send("Gagal convert DICOM");
-  }
-});
-
+const router = createMwlMakeRouter();
 module.exports = router;
+module.exports.createMwlMakeRouter = createMwlMakeRouter;
