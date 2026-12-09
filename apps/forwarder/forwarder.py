@@ -170,6 +170,17 @@ class SIMRSClient:
                 return str(value).strip()
         return ""
 
+    @staticmethod
+    def _to_dmy(value):
+        raw = str(value or "").strip()
+        match_dmy = re.match(r"^(\d{2})[-/](\d{2})[-/](\d{4})", raw)
+        if match_dmy:
+            return f"{match_dmy.group(1)}-{match_dmy.group(2)}-{match_dmy.group(3)}"
+        match_iso = re.match(r"^(\d{4})[-/](\d{2})[-/](\d{2})", raw)
+        if match_iso:
+            return f"{match_iso.group(3)}-{match_iso.group(2)}-{match_iso.group(1)}"
+        return raw
+
     def check_pelayanan(self, nomor_pelayanan):
         try:
             payload = {"id_pelayanan": int(nomor_pelayanan) if nomor_pelayanan.isdigit() else nomor_pelayanan}
@@ -189,6 +200,9 @@ class SIMRSClient:
             "kunjungan_id": self._first(data, "kunjungan_id", "id_kunjungan", "no_rawat"),
             "pasien_id": self._first(data, "pasien_id", "id_pasien"),
             "tanggal_kunjungan": self._first(data, "tanggal_kunjungan", "tgl_kunjungan", "tgl_registrasi", "tgl"),
+            "tanggal_kunjungan_dmy": self._to_dmy(
+                self._first(data, "tgl_kunjungan_dmy", "tanggal_kunjungan_dmy", "tanggal_kunjungan", "tgl_kunjungan", "tgl_registrasi", "tgl")
+            ),
             "jenis_kelamin": self._first(data, "jenis_kelamin"),
             "usia": self._first(data, "usia"),
             "unit": self._first(data, "unit"),
@@ -262,7 +276,7 @@ class SIMRSClient:
                 response = self.session.post(
                     self.config.simrs_upload_ecg_url,
                     headers={"Authorization": f"Bearer {token}"},
-                    data={"tanggal_kunjungan": patient["tanggal_kunjungan"], "kunjungan_id": patient["kunjungan_id"], "pelayanan_id": patient["pelayanan_id"], "no_rm": patient["no_rm"], "nama_pasien": patient["nama_pasien"], "jenis_berkas": "HASIL ECG", "klaim": "0", "cetak_mcu": "1", "pasien_id": patient["pasien_id"]},
+                    data={"tanggal_kunjungan": patient.get("tanggal_kunjungan_dmy") or patient["tanggal_kunjungan"], "kunjungan_id": patient["kunjungan_id"], "pelayanan_id": patient["pelayanan_id"], "no_rm": patient["no_rm"], "nama_pasien": patient["nama_pasien"], "jenis_berkas": "HASIL ECG", "klaim": "0", "cetak_mcu": "1", "pasien_id": patient["pasien_id"]},
                     files={"files": (filename, image_bytes, "image/png")}, timeout=20,
                 )
             except requests.RequestException as error:
