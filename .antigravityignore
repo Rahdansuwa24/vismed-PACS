@@ -1,0 +1,33 @@
+# File konfigurasi lokal; tetap izinkan contoh konfigurasi
+.env.*
+!.env.*.example
+
+# Kredensial dan sertifikat privat
+secrets/
+credentials/
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Data pasien / pencitraan medis
+data/ftp_incoming/
+data/orthanc-db/
+data/edan_incoming/
+*.dcm
+*.dicom
+*.nii
+*.nii.gz
+*.nrrd
+*.mha
+
+# Artefak lokal dan model hasil unduhan
+runtime/
+archive/
+vision_models/
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.h5
