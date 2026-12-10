@@ -170,6 +170,8 @@ function createUploadVideoRouter({
         "4.1",
         "-pix_fmt",
         "yuv420p",
+        "-vf",
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2",
         "-movflags",
         "+faststart",
         "-g",
@@ -183,6 +185,8 @@ function createUploadVideoRouter({
         "-crf",
         "18",
         "-an",
+        "-f",
+        "mp4",
         mp4Path,
       ];
       const ffmpegResult = execute(env.FFMPEG_BIN || "ffmpeg", ffmpegArgs, {
@@ -257,11 +261,19 @@ function createUploadVideoRouter({
         headers.Authorization = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
       }
 
-      const orthancResponse = await fetch(`${orthancUrl}/instances`, {
-        method: "POST",
-        headers,
-        body: fs.readFileSync(dcmPath),
-      });
+      let orthancResponse;
+      try {
+        orthancResponse = await fetch(`${orthancUrl}/instances`, {
+          method: "POST",
+          headers,
+          body: fs.readFileSync(dcmPath),
+        });
+      } catch (networkError) {
+        throw createHttpError(
+          `Gagal terhubung ke Orthanc: ${networkError.message}`,
+          502,
+        );
+      }
       const responseBody = await orthancResponse.text();
       let orthancData;
       try {

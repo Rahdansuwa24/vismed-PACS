@@ -26,12 +26,16 @@ async function forwardVideoToGateway(
   metadata,
   optionalMetadata = {},
   config = getConfig(),
-  httpClient = axios
+  httpClient = axios,
+  fileMeta = {}
 ) {
   const endpoint = requireEndpoint(config);
   const form = new FormData();
 
-  form.append("video", fs.createReadStream(filePath));
+  form.append("video", fs.createReadStream(filePath), {
+    filename: fileMeta.originalname || "video.mp4",
+    contentType: fileMeta.mimetype || "video/mp4",
+  });
   for (const field of REQUIRED_VIDEO_METADATA_FIELDS) {
     form.append(field, metadata[field]);
   }
