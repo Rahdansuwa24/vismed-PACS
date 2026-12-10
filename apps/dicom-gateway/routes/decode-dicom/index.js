@@ -6,12 +6,10 @@ const { spawnSync } = require("child_process");
 const FormData = require("form-data");
 const axios = require("axios");
 const multer = require("multer");
-const upload = multer({ dest: os.tmpdir() });
-
-const router = express.Router();
 
 const PY_SCRIPT_PATH = path.join(__dirname, "extract_study_context.py");
 const DEFAULT_PYTHON = "/home/pacs/servers/runtime/venvs/dicom-gateway-convert/bin/python";
+const RAW_DICOM_DOMAINS = new Set(["ecg", "ct_brain", "ct_chest", "xray"]);
 
 function safeInt(value, fallback, min, max) {
   const n = Number.parseInt(value, 10);
@@ -19,15 +17,46 @@ function safeInt(value, fallback, min, max) {
   return Math.min(Math.max(n, min), max);
 }
 
-function runExtractor(payload) {
+function getRuntimeConfig(env = process.env) {
+  return {
+    pythonBin: env.DECODE_DICOM_PYTHON || env.PYTHON_BIN || DEFAULT_PYTHON,
+    orthancUrl: String(env.ORTHANC_URL || "http://127.0.0.1:8042").trim().replace(/\/+$/, ""),
+    orthancUsername: env.ORTHANC_USERNAME || env.ORTHANC_USER || "",
+    orthancPassword: env.ORTHANC_PASSWORD || env.ORTHANC_PASS || "",
+    visionServiceUrl: String(env.VISION_SERVICE_URL || "http://127.0.0.1:5000").trim().replace(/\/+$/, ""),
+    aiChatbotUrl: String(env.AI_CHATBOT_URL || "http://127.0.0.1:3000/ai/chatbot").trim(),
+  };
+}
+
+function normalizeStudyIdentifiers(reqBody = {}) {
+  let studyInstanceUid = reqBody.studyInstanceUid ? String(reqBody.studyInstanceUid).trim() : "";
+  let orthancStudyId = reqBody.orthancStudyId ? String(reqBody.orthancStudyId).trim() : "";
+  const genericStudyId = reqBody.studyId ? String(reqBody.studyId).trim() : "";
+
+  if (!studyInstanceUid && !orthancStudyId && genericStudyId) {
+    if (genericStudyId.includes(".")) {
+      studyInstanceUid = genericStudyId;
+    } else {
+      orthancStudyId = genericStudyId;
+    }
+  }
+
+  return {
+    studyInstanceUid,
+    orthancStudyId,
+    resolvedStudyId: studyInstanceUid || orthancStudyId || genericStudyId || "",
+  };
+}
+
+function runExtractor(payload, { env = process.env, execute = spawnSync } = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "decode-dicom-"));
   const paramsPath = path.join(tempDir, "params.json");
+  const { pythonBin } = getRuntimeConfig(env);
 
   try {
     fs.writeFileSync(paramsPath, JSON.stringify(payload));
 
-    const pythonBin = process.env.DECODE_DICOM_PYTHON || DEFAULT_PYTHON;
-    const result = spawnSync(
+    const result = execute(
       pythonBin,
       [PY_SCRIPT_PATH, "--params", paramsPath],
       {
@@ -36,6 +65,9 @@ function runExtractor(payload) {
       }
     );
 
+    if (result.error) {
+      throw result.error;
+    }
     if (result.status !== 0) {
       throw new Error((result.stderr || result.stdout || "Python extractor failed").slice(0, 1000));
     }
@@ -44,7 +76,9 @@ function runExtractor(payload) {
   } finally {
     try {
       fs.rmSync(tempDir, { recursive: true, force: true });
-    } catch (_) { }
+    } catch (_) {
+      // Ignore temp cleanup failure
+    }
   }
 }
 
@@ -125,27 +159,235 @@ function collectImages(decodedStudy) {
   return images;
 }
 
-async function analyzeWithOnnx(images, domain = "xray") {
+function buildExtractorPayload(reqBody, forceImages, env = process.env) {
+  const { studyInstanceUid, orthancStudyId } = normalizeStudyIdentifiers(reqBody);
+  const { orthancUrl, orthancUsername, orthancPassword } = getRuntimeConfig(env);
+
+  return {
+    studyInstanceUid: studyInstanceUid || undefined,
+    orthancStudyId: orthancStudyId || undefined,
+    includeImages: forceImages ? true : Boolean(reqBody?.includeImages ?? true),
+    maxImages: safeInt(reqBody?.maxImages, 6, 1, 12),
+    maxVideoFrames: safeInt(reqBody?.maxVideoFrames, 3, 1, 8),
+    imageFormat: reqBody?.imageFormat || (reqBody?.aiCompactImages ? "jpeg" : "png"),
+    maxDimension: safeInt(reqBody?.maxDimension, reqBody?.aiCompactImages ? 384 : 1024, 128, 1024),
+    jpegQuality: safeInt(reqBody?.jpegQuality, 70, 30, 95),
+    orthanc: {
+      url: orthancUrl,
+      username: orthancUsername,
+      password: orthancPassword,
+    },
+  };
+}
+
+function resolveVisionDomain({
+  requestedDomain = null,
+  modality = "",
+  bodyPart = "",
+  studyDesc = "",
+  seriesDesc = "",
+}) {
+  if (requestedDomain) {
+    return {
+      domain: String(requestedDomain).trim().toLowerCase(),
+      domainMismatchNote: "",
+      effectiveModality: modality,
+    };
+  }
+
+  const combined = `${studyDesc} ${bodyPart} ${seriesDesc}`;
+  const effectiveModality =
+    modality ||
+    (studyDesc.startsWith("CT ") ||
+    studyDesc.includes(" CT ") ||
+    studyDesc.includes("CT/") ||
+    studyDesc.includes("/CT")
+      ? "CT"
+      : "") ||
+    (studyDesc.startsWith("MR ") || studyDesc.includes(" MR ") || studyDesc.includes("MRI")
+      ? "MR"
+      : "");
+
+  let domain = null;
+  let domainMismatchNote = "";
+
+  const isWholeBody =
+    /WHOLE BODY|TOTAL BODY|SKULL BASE TO MID-THIGH|SKULL BASE TO MID THIGH|PET-CT|PET CT|\bWB\b/.test(
+      combined
+    );
+  const isBrain = /HEAD|BRAIN|SKULL|CRANIAL|CEREBR/.test(combined);
+  const isChest = /CHEST|LUNG|THORAX|THORAC|PULMON|ANGIOGRAPH/.test(combined);
+  const isAbdomen = /ABDOMEN|ABDOMINAL|PELVI|LIVER|KIDNEY|RENAL|SPLEEN|PANCREA/.test(combined);
+  const isExtremity =
+    /THIGH|FEMUR|TIBIA|EXTREM|SPINE|LUMBAR|CERVICAL|HIP|KNEE|ANKLE|SHOULDER|ARM|LEG|FOOT|HAND/.test(
+      combined
+    );
+
+  if (effectiveModality === "CT" || effectiveModality === "MR" || effectiveModality === "MRI") {
+    if (isWholeBody) {
+      domainMismatchNote =
+        "Studi ini merupakan pemindaian area luas (Whole Body/PET-CT). Analisis dialihkan untuk dianalisis secara visual langsung oleh MedGemma karena mencakup banyak area tubuh.";
+    } else {
+      const bodyPartChest = /CHEST|LUNG|THORAX|THORAC|PULMON/.test(bodyPart);
+      const bodyPartBrain = /HEAD|BRAIN|SKULL|CRANIAL|CEREBR/.test(bodyPart);
+
+      if (bodyPartChest || (!bodyPartBrain && isChest)) {
+        domain = /NODUL|NODULE|SOLITER|MONAI/.test(combined) ? "ct_chest_nodule" : "ct_chest";
+      } else if (bodyPartBrain || isBrain) {
+        domain = /STROKE|INFARK|ISKEMIK|LCNN|BEIT/.test(combined)
+          ? "ct_brain_stroke"
+          : "ct_brain";
+      } else if (isAbdomen || isExtremity) {
+        domainMismatchNote = `Tidak ada model AI Vision yang terkonfigurasi untuk area tubuh ini (${studyDesc || bodyPart || "Umum"}).`;
+      } else {
+        domainMismatchNote = `Tidak dapat menentukan area tubuh secara spesifik dari deskripsi studi "${studyDesc}".`;
+      }
+    }
+  } else if (effectiveModality === "ES") {
+    domain = "endoscopy";
+  } else if (effectiveModality === "ECG" || effectiveModality === "EKG") {
+    domain = "ecg";
+  } else if (["CR", "DX", "PX", "XA"].includes(effectiveModality)) {
+    domain = /TB|TBC|TUBERCULOSIS|FLEK/.test(combined) ? "xray_tuberculosis" : "xray";
+  }
+
+  return { domain, domainMismatchNote, effectiveModality };
+}
+
+function formatOnnxFindingsText(onnxResult, domain, domainMismatchNote) {
+  if (onnxResult && onnxResult.status === "ok" && onnxResult.analyzedFiles) {
+    let autoMismatchDetected = false;
+    const findingsList = [];
+
+    for (const file of onnxResult.analyzedFiles) {
+      if (file.findings && file.findings.length > 0) {
+        const sorted = [...file.findings].sort((a, b) => b.confidence - a.confidence);
+        const top = sorted[0];
+        const isNormal = (top.label || "").toLowerCase() === "normal";
+        const allLowConf = sorted.every((f) => f.confidence < 0.65);
+        if (allLowConf && !isNormal) {
+          autoMismatchDetected = true;
+        }
+
+        const fileFindings = sorted
+          .map((f) => {
+            const labelLower = (f.label || "").toLowerCase();
+            const pct = f.confidence * 100;
+            let qualitative;
+            if (labelLower === "normal" || labelLower === "norm") {
+              qualitative =
+                pct >= 70
+                  ? "Kondisi diindikasikan Normal"
+                  : "Kondisi tidak dapat ditentukan dengan jelas";
+            } else if (pct >= 70) {
+              qualitative = `Indikasi kuat ${f.label}`;
+            } else if (pct >= 50) {
+              qualitative = `Ada indikasi ${f.label}, perlu evaluasi lebih lanjut`;
+            } else {
+              qualitative = `Temuan minor ${f.label}, tidak cukup spesifik`;
+            }
+            return `- ${qualitative}`;
+          })
+          .join("\n");
+        findingsList.push(fileFindings);
+      }
+    }
+
+    let text =
+      findingsList.length > 0
+        ? `Model AI Vision (${domain}):\n${findingsList.join("\n\n")}`
+        : `Model AI Vision (${domain}): Tidak ditemukan kelainan signifikan oleh AI Vision (ONNX).`;
+
+    if (domainMismatchNote) {
+      text += `\n\nPeringatan Mismatch Model: ${domainMismatchNote}`;
+    } else if (autoMismatchDetected) {
+      text +=
+        "\n\nPeringatan Mismatch Model: Semua nilai keyakinan model AI Vision rendah, yang mengindikasikan bahwa model mungkin tidak sesuai dengan jenis atau area gambar yang dianalisis. Hasil ONNX perlu diinterpretasikan dengan hati-hati.";
+    }
+    return text;
+  }
+
+  if (onnxResult && onnxResult.status === "domain_mismatch") {
+    return `Peringatan Mismatch Kritis: ${onnxResult.warning || "Citra visual tidak sesuai dengan jenis pemeriksaan model AI."}`;
+  }
+  if (onnxResult && onnxResult.status === "model_not_configured") {
+    return `Peringatan: Model AI Vision tidak terkonfigurasi untuk domain ini. ${onnxResult.warning || ""}`;
+  }
+  return "AI Vision tidak berhasil menganalisis gambar.";
+}
+
+function classifySeverity(label, confidence) {
+  const normalized = String(label || "").toLowerCase();
+  if (normalized === "normal" || normalized === "norm") return "normal";
+  if (confidence >= 0.7) return "high";
+  if (confidence >= 0.5) return "moderate";
+  return "low";
+}
+
+function formatAgentVisionResult({
+  studyId,
+  modality,
+  domain,
+  onnxResult,
+  onnxFindingsText,
+  warning,
+}) {
+  const rawFindings = [];
+  for (const file of onnxResult?.analyzedFiles || []) {
+    for (const item of file.findings || []) {
+      const confidence = Number(item.confidence ?? item.probability ?? 0);
+      rawFindings.push({
+        finding: item.label || item.finding || "Unknown",
+        severity: classifySeverity(item.label || item.finding, confidence),
+        probability: Number(confidence.toFixed(4)),
+      });
+    }
+  }
+
+  rawFindings.sort((a, b) => b.probability - a.probability);
+  const topFinding = rawFindings[0];
+
+  return {
+    studyId,
+    modelUsed: domain || "none",
+    modality: modality || undefined,
+    status: onnxResult?.status || "unknown",
+    prediction: topFinding
+      ? topFinding.finding
+      : onnxResult?.status === "domain_mismatch"
+        ? "DOMAIN_MISMATCH"
+        : onnxResult?.status === "model_not_configured"
+          ? "MODEL_NOT_CONFIGURED"
+          : "NO_SIGNIFICANT_FINDING",
+    confidence: topFinding ? topFinding.probability : 0,
+    findings: rawFindings,
+    findingsText: onnxFindingsText,
+    recommendationAlert: warning || onnxResult?.warning || undefined,
+  };
+}
+
+async function analyzeWithOnnx(
+  images,
+  domain = "xray",
+  { env = process.env, httpClient = axios } = {}
+) {
+  const { orthancUrl, orthancUsername, orthancPassword, visionServiceUrl } = getRuntimeConfig(env);
+
   try {
     const form = new FormData();
     form.append("domain", domain);
     form.append("metadata", JSON.stringify({ source: "pacs-orchestrator" }));
-    console.log("[analyzeWithOnnx] Sending to ONNX vision, domain:", domain, "images:", images.length);
 
     for (let i = 0; i < images.length; i++) {
       let buffer;
       let mime = images[i].mimeType || "image/png";
       let filename = `frame_${i}.${mime.split("/")[1] || "png"}`;
 
-      if (["ecg", "ct_brain", "ct_chest", "xray"].includes(domain) || images[i].mediaType === "waveform") {
-        const orthancUrl = process.env.ORTHANC_URL || "http://127.0.0.1:8042";
-        const username = process.env.ORTHANC_USER || "";
-        const password = process.env.ORTHANC_PASS || "";
-        const auth_b64 = Buffer.from(`${username}:${password}`).toString("base64");
-
+      if (RAW_DICOM_DOMAINS.has(domain) || images[i].mediaType === "waveform") {
+        const authB64 = Buffer.from(`${orthancUsername}:${orthancPassword}`).toString("base64");
         const instanceId = images[i].orthancInstanceId || images[i].source?.orthancInstanceId;
-        const fileResponse = await axios.get(`${orthancUrl}/instances/${instanceId}/file`, {
-          headers: { Authorization: `Basic ${auth_b64}` },
+        const fileResponse = await httpClient.get(`${orthancUrl}/instances/${instanceId}/file`, {
+          headers: { Authorization: `Basic ${authB64}` },
           responseType: "arraybuffer",
           timeout: 15000,
         });
@@ -158,12 +400,12 @@ async function analyzeWithOnnx(images, domain = "xray") {
       }
 
       form.append("files", buffer, {
-        filename: filename,
+        filename,
         contentType: mime,
       });
     }
 
-    const onnxResponse = await axios.post("http://127.0.0.1:5000/analyze", form, {
+    const onnxResponse = await httpClient.post(`${visionServiceUrl}/analyze`, form, {
       headers: form.getHeaders(),
       maxContentLength: 80 * 1024 * 1024,
       maxBodyLength: 80 * 1024 * 1024,
@@ -173,13 +415,23 @@ async function analyzeWithOnnx(images, domain = "xray") {
     return onnxResponse.data;
   } catch (error) {
     const detail = error.response?.data?.detail || error.response?.data || error.message;
-    console.error("ONNX Vision service error:", { domain, detail, status: error.response?.status });
-    return { status: "error", error: typeof detail === "string" ? detail : JSON.stringify(detail), domain };
+    console.error("ONNX Vision service error:", {
+      domain,
+      detail,
+      status: error.response?.status,
+    });
+    return {
+      status: "error",
+      error: typeof detail === "string" ? detail : JSON.stringify(detail),
+      domain,
+    };
   }
 }
 
 function buildAnalysisPrompt(userPrompt, decodedStudy, onnxFindingsText) {
-  const prompt = userPrompt || "Berikan kesimpulan hasil pemeriksaan dari study DICOM ini berdasarkan metadata dan gambar yang tersedia.";
+  const prompt =
+    userPrompt ||
+    "Berikan kesimpulan hasil pemeriksaan dari study DICOM ini berdasarkan metadata dan gambar yang tersedia.";
 
   return [
     prompt,
@@ -197,7 +449,9 @@ function stripImageData(decodedStudy) {
     ...decodedStudy,
     instances: (decodedStudy.instances || []).map((instance) => ({
       ...instance,
-      imagePngBase64: instance.imagePngBase64 ? `[omitted:${instance.imagePngBase64.length}]` : undefined,
+      imagePngBase64: instance.imagePngBase64
+        ? `[omitted:${instance.imagePngBase64.length}]`
+        : undefined,
       videoFramePngBase64: instance.videoFramePngBase64
         ? instance.videoFramePngBase64.map((frame) => `[omitted:${frame.length}]`)
         : undefined,
@@ -205,7 +459,7 @@ function stripImageData(decodedStudy) {
   };
 }
 
-async function postToAi(aiUrl, payload) {
+async function defaultPostToAi(aiUrl, payload) {
   const response = await fetch(aiUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -221,341 +475,330 @@ async function postToAi(aiUrl, payload) {
   }
 
   if (!response.ok) {
-    const detail = typeof data === "object" ? JSON.stringify(data).slice(0, 1000) : String(data).slice(0, 1000);
+    const detail =
+      typeof data === "object" ? JSON.stringify(data).slice(0, 1000) : String(data).slice(0, 1000);
     throw new Error(`AI endpoint error ${response.status}: ${detail}`);
   }
 
   return data;
 }
 
-function buildExtractorPayload(reqBody, forceImages) {
+async function executeStudyOnnxPipeline(reqBody, { env = process.env, extractor, httpClient = axios } = {}) {
+  const { resolvedStudyId } = normalizeStudyIdentifiers(reqBody);
+  const decodedStudy = extractor(buildExtractorPayload(reqBody, true, env));
+  const images = collectImages(decodedStudy);
+
+  if (!images.length) {
+    return {
+      emptyImages: true,
+      decodedStudy,
+      images,
+      studyId: resolvedStudyId,
+    };
+  }
+
+  const metadata = decodedStudy.studyMetadata || {};
+  const instances = decodedStudy.instances || [];
+  const instanceMeta = instances[0]?.metadata || {};
+
+  const modality = String(
+    instanceMeta.Modality || metadata.Modality || reqBody?.modality || ""
+  )
+    .toUpperCase()
+    .trim();
+  const bodyPart = String(
+    instanceMeta.BodyPartExamined || metadata.BodyPartExamined || reqBody?.bodyPart || ""
+  )
+    .toUpperCase()
+    .trim();
+  const studyDesc = String(metadata.StudyDescription || "").toUpperCase().trim();
+  const seriesDesc = String(instanceMeta.SeriesDescription || "").toUpperCase().trim();
+
+  const { domain, domainMismatchNote, effectiveModality } = resolveVisionDomain({
+    requestedDomain: reqBody?.domain || null,
+    modality,
+    bodyPart,
+    studyDesc,
+    seriesDesc,
+  });
+
+  let onnxResult = null;
+  let onnxFindingsText = "";
+  if (domain) {
+    onnxResult = await analyzeWithOnnx(images, domain, { env, httpClient });
+    onnxFindingsText = formatOnnxFindingsText(onnxResult, domain, domainMismatchNote);
+  } else {
+    onnxResult = {
+      status: "model_not_configured",
+      warning:
+        domainMismatchNote ||
+        "Tidak ada model AI Vision khusus yang terkonfigurasi untuk pemeriksaan ini.",
+    };
+    onnxFindingsText =
+      "Model AI Vision (Tidak Aktif): Pemeriksaan ini dialihkan untuk dianalisis secara visual langsung oleh MedGemma karena tidak ada model ONNX khusus yang terkonfigurasi di backend.";
+  }
+
+  const studyId =
+    decodedStudy.selectedStudyInstanceUid ||
+    decodedStudy.studyInstanceUid ||
+    decodedStudy.selectedOrthancStudyId ||
+    decodedStudy.orthancStudyId ||
+    resolvedStudyId;
+
+  const agentResult = formatAgentVisionResult({
+    studyId,
+    modality: effectiveModality || modality,
+    domain,
+    onnxResult,
+    onnxFindingsText,
+    warning: domainMismatchNote || decodedStudy.warning,
+  });
+
   return {
-    studyInstanceUid: reqBody?.studyInstanceUid,
-    orthancStudyId: reqBody?.orthancStudyId,
-    includeImages: forceImages ? true : Boolean(reqBody?.includeImages ?? true),
-    maxImages: safeInt(reqBody?.maxImages, 6, 1, 12),
-    maxVideoFrames: safeInt(reqBody?.maxVideoFrames, 3, 1, 8),
-    imageFormat: reqBody?.imageFormat || (reqBody?.aiCompactImages ? "jpeg" : "png"),
-    maxDimension: safeInt(reqBody?.maxDimension, reqBody?.aiCompactImages ? 384 : 1024, 128, 1024),
-    jpegQuality: safeInt(reqBody?.jpegQuality, 70, 30, 95),
-    orthanc: {
-      url: process.env.ORTHANC_URL || "http://127.0.0.1:8042",
-      username: process.env.ORTHANC_USER || "",
-      password: process.env.ORTHANC_PASS || "",
-    },
+    emptyImages: false,
+    studyId,
+    domain,
+    domainMismatchNote,
+    decodedStudy,
+    images,
+    onnxResult,
+    onnxFindingsText,
+    agentResult,
   };
 }
 
-router.get("/health", function (req, res) {
-  res.json({
-    status: "ok",
-    service: "decode-dicom",
-  });
-});
+/**
+ * Create router for DICOM decoding, ONNX orchestration, and AI study analysis.
+ */
+function createDecodeDicomRouter({
+  env = process.env,
+  execute = spawnSync,
+  extractor,
+  httpClient = axios,
+  postToAi = defaultPostToAi,
+} = {}) {
+  const router = express.Router();
+  const upload = multer({ dest: os.tmpdir() });
+  const runStudyExtractor = extractor || ((payload) => runExtractor(payload, { env, execute }));
 
-router.post("/study-context", function (req, res) {
-  try {
-    const {
-      studyInstanceUid,
-      orthancStudyId,
-      includeImages = true,
-    } = req.body || {};
-
-    if (!studyInstanceUid && !orthancStudyId) {
-      return res.status(400).json({
-        error: "studyInstanceUid atau orthancStudyId wajib diisi",
-      });
-    }
-
-    const payload = buildExtractorPayload(req.body, false);
-
-    const result = runExtractor(payload);
-    res.json(result);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.post("/study-analysis", async function (req, res) {
-  try {
-    const { studyInstanceUid, orthancStudyId } = req.body || {};
-
-    if (!studyInstanceUid && !orthancStudyId) {
-      return res.status(400).json({
-        error: "studyInstanceUid atau orthancStudyId wajib diisi",
-      });
-    }
-
-    const decodedStudy = runExtractor(buildExtractorPayload(req.body, true));
-    const images = collectImages(decodedStudy);
-
-    if (!images.length) {
-      return res.status(422).json({
-        error: "Decode berhasil, tetapi tidak ada gambar/frame PNG yang bisa dikirim ke AI",
-        ...selectedDebugFields(decodedStudy),
-        decodedStudy: stripImageData(decodedStudy),
-      });
-    }
-
-    // Call ONNX Vision Service to analyze images
-    const metadata = decodedStudy.studyMetadata || {};
-    const instances = decodedStudy.instances || [];
-    const instanceMeta = instances[0]?.metadata || {};
-
-    // Modality is often at instance/series level, not study level
-    const modality = String(instanceMeta.Modality || metadata.Modality || "").toUpperCase().trim();
-    const bodyPart = String(instanceMeta.BodyPartExamined || metadata.BodyPartExamined || "").toUpperCase().trim();
-    const studyDesc = String(metadata.StudyDescription || "").toUpperCase().trim();
-    const seriesDesc = String(instanceMeta.SeriesDescription || "").toUpperCase().trim();
-    const combined = `${studyDesc} ${bodyPart} ${seriesDesc}`;
-
-    let domain = req.body.domain || null; // check if domain override is requested
-    let domainMismatchNote = "";
-
-    let effectiveModality = modality
-      || (studyDesc.startsWith("CT ") || studyDesc.includes(" CT ") || studyDesc.includes("CT/") || studyDesc.includes("/CT") ? "CT" : "")
-      || (studyDesc.startsWith("MR ") || studyDesc.includes(" MR ") || studyDesc.includes("MRI") ? "MR" : "");
-
-    // Determine domain automatically only if not explicitly overridden by client
-    if (!req.body.domain) {
-      // Helper: detect body region from combined description fields
-      const isWholeBody = /WHOLE BODY|TOTAL BODY|SKULL BASE TO MID-THIGH|SKULL BASE TO MID THIGH|PET-CT|PET CT|\bWB\b/.test(combined);
-      const isBrain = /HEAD|BRAIN|SKULL|CRANIAL|CEREBR/.test(combined);
-      const isChest = /CHEST|LUNG|THORAX|THORAC|PULMON|ANGIOGRAPH/.test(combined);
-      const isAbdomen = /ABDOMEN|ABDOMINAL|PELVI|LIVER|KIDNEY|RENAL|SPLEEN|PANCREA/.test(combined);
-      const isExtremity = /THIGH|FEMUR|TIBIA|EXTREM|SPINE|LUMBAR|CERVICAL|HIP|KNEE|ANKLE|SHOULDER|ARM|LEG|FOOT|HAND/.test(combined);
-
-      if (effectiveModality === "CT" || effectiveModality === "MR" || effectiveModality === "MRI") {
-        if (isWholeBody) {
-          // Wide-range scan — bypass ONNX and rely directly on MedGemma visual analysis
-          domain = null;
-          domainMismatchNote = `Studi ini merupakan pemindaian area luas (Whole Body/PET-CT). Analisis dialihkan untuk dianalisis secara visual langsung oleh MedGemma karena mencakup banyak area tubuh.`;
-        } else {
-          // Prioritize BodyPartExamined (specific series-level metadata)
-          const bodyPartChest = /CHEST|LUNG|THORAX|THORAC|PULMON/.test(bodyPart);
-          const bodyPartBrain = /HEAD|BRAIN|SKULL|CRANIAL|CEREBR/.test(bodyPart);
-
-          if (bodyPartChest) {
-            if (/NODUL|NODULE|SOLITER|MONAI/.test(combined)) {
-              domain = "ct_chest_nodule";
-            } else {
-              domain = "ct_chest";
-            }
-          } else if (bodyPartBrain) {
-            if (/STROKE|INFARK|ISKEMIK|LCNN|BEIT/.test(combined)) {
-              domain = "ct_brain_stroke";
-            } else {
-              domain = "ct_brain";
-            }
-          } else if (isChest) { // Fallback to combined text checking if BodyPartExamined is generic/empty
-            if (/NODUL|NODULE|SOLITER|MONAI/.test(combined)) {
-              domain = "ct_chest_nodule";
-            } else {
-              domain = "ct_chest";
-            }
-          } else if (isBrain) {
-            if (/STROKE|INFARK|ISKEMIK|LCNN|BEIT/.test(combined)) {
-              domain = "ct_brain_stroke";
-            } else {
-              domain = "ct_brain";
-            }
-          } else if (isAbdomen || isExtremity) {
-            // No specific model — let MedGemma handle it visually
-            domain = null;
-            domainMismatchNote = `Tidak ada model AI Vision yang terkonfigurasi untuk area tubuh ini (${studyDesc || bodyPart || "Umum"}).`;
-          } else {
-            // Unknown area — default to null to bypass ONNX and rely on MedGemma
-            domain = null;
-            domainMismatchNote = `Tidak dapat menentukan area tubuh secara spesifik dari deskripsi studi "${studyDesc}".`;
-          }
-        }
-      } else if (effectiveModality === "ES") {
-        domain = "endoscopy";
-      } else if (effectiveModality === "ECG" || effectiveModality === "EKG") {
-        domain = "ecg";
-      } else if (["CR", "DX", "PX", "XA"].includes(effectiveModality)) {
-        // Dynamic routing for X-Ray: check if it is Tuberculosis-related
-        if (/TB|TBC|TUBERCULOSIS|FLEK/.test(combined)) {
-          domain = "xray_tuberculosis";
-        } else {
-          domain = "xray";
-        }
-      } else {
-        // Modality unknown or not supported by ONNX
-        domain = null;
-      }
-    }
-
-    console.log("[study-analysis] Domain mapping:", { modality, effectiveModality, bodyPart, studyDesc, domain, mismatch: domainMismatchNote || "none" });
-
-    let onnxResult = null;
-    let onnxFindingsText = "";
-    if (domain) {
-      try {
-        onnxResult = await analyzeWithOnnx(images, domain);
-        if (onnxResult && onnxResult.status === "ok" && onnxResult.analyzedFiles) {
-          const findingsList = [];
-
-          // Deteksi mismatch otomatis berdasarkan confidence rendah
-          // Jika temuan teratas adalah penyakit (bukan Normal) tapi confidence < 0.65
-          // → kemungkinan model diaplikasikan ke gambar yang salah domain
-          let autoMismatchDetected = false;
-          for (const file of onnxResult.analyzedFiles) {
-            if (file.findings && file.findings.length > 0) {
-              const sorted = [...file.findings].sort((a, b) => b.confidence - a.confidence);
-              const top = sorted[0];
-              const isNormal = (top.label || "").toLowerCase() === "normal";
-              const maxConf = top.confidence;
-              // Jika tidak ada satu pun temuan yang meyakinkan (semua < 0.65)
-              const allLowConf = sorted.every(f => f.confidence < 0.65);
-              if (allLowConf && !isNormal) {
-                autoMismatchDetected = true;
-              }
-            }
-          }
-
-          for (const file of onnxResult.analyzedFiles) {
-            if (file.findings && file.findings.length > 0) {
-              const sorted = [...file.findings].sort((a, b) => b.confidence - a.confidence);
-              const fileFindings = sorted.map(f => {
-                const labelLower = f.label.toLowerCase();
-                const pct = f.confidence * 100;
-                let qualitative;
-                if (labelLower === "normal" || labelLower === "norm") {
-                  qualitative = pct >= 70
-                    ? "Kondisi diindikasikan Normal"
-                    : "Kondisi tidak dapat ditentukan dengan jelas";
-                } else {
-                  qualitative = pct >= 70
-                    ? `Indikasi kuat ${f.label}`
-                    : pct >= 50
-                      ? `Ada indikasi ${f.label}, perlu evaluasi lebih lanjut`
-                      : `Temuan minor ${f.label}, tidak cukup spesifik`;
-                }
-                return `- ${qualitative}`;
-              }).join("\n");
-              findingsList.push(fileFindings);
-            }
-          }
-          if (findingsList.length > 0) {
-            onnxFindingsText = `Model AI Vision (${domain}):\n` + findingsList.join("\n\n");
-          } else {
-            onnxFindingsText = `Model AI Vision (${domain}): Tidak ditemukan kelainan signifikan oleh AI Vision (ONNX).`;
-          }
-
-          // Mismatch dari metadata domain (set sebelumnya)
-          if (domainMismatchNote) {
-            onnxFindingsText += `\n\nPeringatan Mismatch Model: ${domainMismatchNote}`;
-          }
-          // Mismatch otomatis dari confidence rendah
-          if (autoMismatchDetected && !domainMismatchNote) {
-            onnxFindingsText += `\n\nPeringatan Mismatch Model: Semua nilai keyakinan model AI Vision rendah, yang mengindikasikan bahwa model mungkin tidak sesuai dengan jenis atau area gambar yang dianalisis. Hasil ONNX perlu diinterpretasikan dengan hati-hati.`;
-          }
-        } else if (onnxResult && onnxResult.status === "domain_mismatch") {
-          onnxFindingsText = `Peringatan Mismatch Kritis: ${onnxResult.warning || "Citra visual tidak sesuai dengan jenis pemeriksaan model AI."}`;
-        } else if (onnxResult && onnxResult.status === "model_not_configured") {
-          onnxFindingsText = `Peringatan: Model AI Vision tidak terkonfigurasi untuk domain ini. ${onnxResult.warning || ""}`;
-        } else {
-          onnxFindingsText = "AI Vision tidak berhasil menganalisis gambar.";
-        }
-      } catch (err) {
-        console.error("Gagal memanggil ONNX Vision Service:", err.message);
-        onnxFindingsText = "Gagal memproses gambar dengan AI Vision.";
-      }
-    } else {
-      onnxResult = {
-        status: "model_not_configured",
-        warning: domainMismatchNote || "Tidak ada model AI Vision khusus yang terkonfigurasi untuk pemeriksaan ini."
-      };
-      onnxFindingsText = `Model AI Vision (Tidak Aktif): Pemeriksaan ini dialihkan untuk dianalisis secara visual langsung oleh MedGemma karena tidak ada model ONNX khusus yang terkonfigurasi di backend.`;
-    }
-
-    const aiUrl = req.body?.aiUrl || process.env.AI_CHATBOT_URL || "http://127.0.0.1:3000/ai/chatbot";
-    const prompt = buildAnalysisPrompt(req.body?.prompt, decodedStudy, onnxFindingsText);
-
-    const aiPayload = {
-      prompt,
-      message: prompt,
-      text: prompt,
-      contextText: decodedStudy.contextText,
-      images,
-      image: req.body?.includeLegacyImageFields === false ? undefined : images[0]?.data,
-      imagePngBase64: req.body?.includeLegacyImageFields === false ? undefined : images[0]?.data,
-      study: {
-        orthancStudyId: decodedStudy.orthancStudyId,
-        studyInstanceUid: decodedStudy.studyInstanceUid,
-        totalInstances: decodedStudy.totalInstances,
-        sampledInstances: decodedStudy.sampledInstances,
-        metadata: decodedStudy.studyMetadata,
-      },
-      decodedStudy: stripImageData(decodedStudy),
-      onnxResult, // pass along raw ONNX findings
-    };
-
-    let aiResponse = null;
-    let aiError = null;
-    try {
-      aiResponse = await postToAi(aiUrl, aiPayload);
-    } catch (aiErr) {
-      console.error("AI callback failed (non-fatal):", aiErr.message);
-      aiError = aiErr.message;
-    }
-
+  router.get("/health", (req, res) => {
+    const { visionServiceUrl } = getRuntimeConfig(env);
     res.json({
-      status: "OK",
-      aiUrl,
-      sentImages: images.length,
-      ...selectedDebugFields(decodedStudy),
-      decodedStudy: req.body?.returnDecodedStudy ? decodedStudy : stripImageData(decodedStudy),
-      onnxResult,
-      aiResponse,
-      aiError,
+      status: "ok",
+      service: "decode-dicom",
+      visionServiceUrl,
     });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+  });
 
-router.post("/analyze-image", upload.single("image"), async function (req, res) {
-  try {
-    const file = req.file;
-    const domain = req.body.domain || "xray";
-
-    if (!file) {
-      return res.status(400).json({ error: "File gambar wajib diunggah" });
-    }
-
-    const form = new FormData();
-    form.append("domain", domain);
-    form.append("metadata", JSON.stringify({ source: "pacs-orchestrator-raw-image" }));
-    form.append("files", fs.createReadStream(file.path), {
-      filename: file.originalname,
-      contentType: file.mimetype,
-    });
-
-    const onnxResponse = await axios.post("http://127.0.0.1:5000/analyze", form, {
-      headers: form.getHeaders(),
-      maxContentLength: 80 * 1024 * 1024,
-      maxBodyLength: 80 * 1024 * 1024,
-      timeout: 25000,
-    });
-
-    // Clean up temp file
+  router.post("/study-context", (req, res) => {
     try {
-      fs.unlinkSync(file.path);
-    } catch (_) { }
+      const { resolvedStudyId } = normalizeStudyIdentifiers(req.body);
+      if (!resolvedStudyId) {
+        return res.status(400).json({
+          error: "studyInstanceUid atau orthancStudyId wajib diisi",
+        });
+      }
 
-    res.json(onnxResponse.data);
-  } catch (err) {
-    if (req.file && fs.existsSync(req.file.path)) {
-      try {
-        fs.unlinkSync(req.file.path);
-      } catch (_) { }
+      const payload = buildExtractorPayload(req.body, false, env);
+      const result = runStudyExtractor(payload);
+      return res.json(result);
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
     }
-    const detail = err.response?.data?.detail || err.response?.data || err.message;
-    console.error("Gagal menganalisis gambar mentah:", detail);
-    res.status(500).json({ error: typeof detail === "string" ? detail : JSON.stringify(detail) });
-  }
-});
+  });
+
+  router.post("/onnx-analyze", async (req, res) => {
+    try {
+      const { resolvedStudyId } = normalizeStudyIdentifiers(req.body);
+      if (!resolvedStudyId) {
+        return res.status(400).json({
+          error: "studyId, studyInstanceUid, atau orthancStudyId wajib diisi",
+        });
+      }
+
+      const pipeline = await executeStudyOnnxPipeline(req.body, {
+        env,
+        extractor: runStudyExtractor,
+        httpClient,
+      });
+
+      if (pipeline.emptyImages) {
+        return res.status(422).json({
+          error: "Decode berhasil, tetapi tidak ada gambar/frame PNG yang bisa dikirim ke ONNX",
+          ...selectedDebugFields(pipeline.decodedStudy),
+          decodedStudy: stripImageData(pipeline.decodedStudy),
+        });
+      }
+
+      if (pipeline.onnxResult?.status === "error") {
+        return res.status(502).json({
+          status: "error",
+          studyId: pipeline.studyId,
+          domain: pipeline.domain,
+          error: pipeline.onnxResult.error || "ONNX Vision service gagal memproses study",
+          onnxResult: pipeline.onnxResult,
+        });
+      }
+
+      return res.json({
+        status: "OK",
+        studyId: pipeline.studyId,
+        domain: pipeline.domain,
+        sentImages: pipeline.images.length,
+        ...selectedDebugFields(pipeline.decodedStudy),
+        decodedStudy: req.body?.returnDecodedStudy
+          ? pipeline.decodedStudy
+          : stripImageData(pipeline.decodedStudy),
+        onnxResult: pipeline.onnxResult,
+        onnxFindingsText: pipeline.onnxFindingsText,
+        agentResult: pipeline.agentResult,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  router.post("/study-analysis", async (req, res) => {
+    try {
+      const { resolvedStudyId } = normalizeStudyIdentifiers(req.body);
+      if (!resolvedStudyId) {
+        return res.status(400).json({
+          error: "studyInstanceUid atau orthancStudyId wajib diisi",
+        });
+      }
+
+      const pipeline = await executeStudyOnnxPipeline(req.body, {
+        env,
+        extractor: runStudyExtractor,
+        httpClient,
+      });
+
+      if (pipeline.emptyImages) {
+        return res.status(422).json({
+          error: "Decode berhasil, tetapi tidak ada gambar/frame PNG yang bisa dikirim ke AI",
+          ...selectedDebugFields(pipeline.decodedStudy),
+          decodedStudy: stripImageData(pipeline.decodedStudy),
+        });
+      }
+
+      const { decodedStudy, images, onnxResult, onnxFindingsText, domain, agentResult } = pipeline;
+
+      if (req.body?.skipAiCallback) {
+        return res.json({
+          status: "OK",
+          studyId: pipeline.studyId,
+          domain,
+          sentImages: images.length,
+          ...selectedDebugFields(decodedStudy),
+          decodedStudy: req.body?.returnDecodedStudy
+            ? decodedStudy
+            : stripImageData(decodedStudy),
+          onnxResult,
+          onnxFindingsText,
+          agentResult,
+          aiResponse: null,
+          aiError: null,
+        });
+      }
+
+      const { aiChatbotUrl } = getRuntimeConfig(env);
+      const aiUrl = req.body?.aiUrl || aiChatbotUrl;
+      const prompt = buildAnalysisPrompt(req.body?.prompt, decodedStudy, onnxFindingsText);
+
+      const aiPayload = {
+        prompt,
+        message: prompt,
+        text: prompt,
+        contextText: decodedStudy.contextText,
+        images,
+        image: req.body?.includeLegacyImageFields === false ? undefined : images[0]?.data,
+        imagePngBase64:
+          req.body?.includeLegacyImageFields === false ? undefined : images[0]?.data,
+        study: {
+          orthancStudyId: decodedStudy.orthancStudyId,
+          studyInstanceUid: decodedStudy.studyInstanceUid,
+          totalInstances: decodedStudy.totalInstances,
+          sampledInstances: decodedStudy.sampledInstances,
+          metadata: decodedStudy.studyMetadata,
+        },
+        decodedStudy: stripImageData(decodedStudy),
+        onnxResult,
+      };
+
+      let aiResponse = null;
+      let aiError = null;
+      try {
+        aiResponse = await postToAi(aiUrl, aiPayload);
+      } catch (aiErr) {
+        console.error("AI callback failed (non-fatal):", aiErr.message);
+        aiError = aiErr.message;
+      }
+
+      return res.json({
+        status: "OK",
+        aiUrl,
+        sentImages: images.length,
+        ...selectedDebugFields(decodedStudy),
+        decodedStudy: req.body?.returnDecodedStudy ? decodedStudy : stripImageData(decodedStudy),
+        onnxResult,
+        aiResponse,
+        aiError,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  router.post("/analyze-image", upload.single("image"), async (req, res) => {
+    try {
+      const file = req.file;
+      const domain = req.body.domain || "xray";
+
+      if (!file) {
+        return res.status(400).json({ error: "File gambar wajib diunggah" });
+      }
+
+      const { visionServiceUrl } = getRuntimeConfig(env);
+      const form = new FormData();
+      form.append("domain", domain);
+      form.append("metadata", JSON.stringify({ source: "pacs-orchestrator-raw-image" }));
+      form.append("files", fs.createReadStream(file.path), {
+        filename: file.originalname,
+        contentType: file.mimetype,
+      });
+
+      const onnxResponse = await httpClient.post(`${visionServiceUrl}/analyze`, form, {
+        headers: form.getHeaders(),
+        maxContentLength: 80 * 1024 * 1024,
+        maxBodyLength: 80 * 1024 * 1024,
+        timeout: 25000,
+      });
+
+      return res.json(onnxResponse.data);
+    } catch (err) {
+      const detail = err.response?.data?.detail || err.response?.data || err.message;
+      console.error("Gagal menganalisis gambar mentah:", detail);
+      return res
+        .status(500)
+        .json({ error: typeof detail === "string" ? detail : JSON.stringify(detail) });
+    } finally {
+      if (req.file && fs.existsSync(req.file.path)) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch (_) {
+          // Ignore temp cleanup failure
+        }
+      }
+    }
+  });
+
+  return router;
+}
+
+const router = createDecodeDicomRouter();
+router.createDecodeDicomRouter = createDecodeDicomRouter;
+router.formatAgentVisionResult = formatAgentVisionResult;
+router.normalizeStudyIdentifiers = normalizeStudyIdentifiers;
+router.resolveVisionDomain = resolveVisionDomain;
 
 module.exports = router;

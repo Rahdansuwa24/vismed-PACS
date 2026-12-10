@@ -1,59 +1,54 @@
-var dotenv = require('dotenv');
+const dotenv = require("dotenv");
 dotenv.config();
-var createError = require('http-errors');
-var express = require('express');
-var cors = require('cors');
-// var path = require('path');
-var cookieParser = require('cookie-parser');
-var logger = require('morgan');
+const createError = require("http-errors");
+const express = require("express");
+const cors = require("cors");
+const cookieParser = require("cookie-parser");
+const logger = require("morgan");
 
+const { getConfig, validateConfig } = require("./config/env");
+const mwlRouter = require("./routes/mwl");
+const pacsRouter = require("./routes/pacs");
+const ecgForwarderRouter = require("./routes/ecg-forwarder");
+const patientViewRouter = require("./routes/patient-view");
+const aiRouter = require("./routes/ai");
+const simulateRouter = require("./routes/simulate");
 
-var mwlRouter = require('./routes/mwl');
-var pacsRouter = require('./routes/pacs-post');
-var aiRouter = require('./routes/ai');
-var simulateRouter = require('./routes/simulate');
+const config = getConfig();
+const configStatus = validateConfig(config);
+if (!configStatus.valid && process.env.NODE_ENV !== "test") {
+  console.warn("Konfigurasi backend-vismed belum lengkap:", configStatus.warnings.join("; "));
+}
 
-
-var app = express();
+const app = express();
 app.use(cors());
 
-// view engine setup
-// app.set('views', path.join(__dirname, 'views'));
-// app.set('view engine', 'jade');
-
-app.use(logger('dev'));
-app.use(express.json({ limit: process.env.REQUEST_BODY_LIMIT || '50mb' }));
-app.use(express.urlencoded({
-  extended: false,
-  limit: process.env.REQUEST_BODY_LIMIT || '50mb'
-}));
+app.use(logger("dev"));
+app.use(express.json({ limit: config.requestBodyLimit }));
+app.use(
+  express.urlencoded({
+    extended: false,
+    limit: config.requestBodyLimit,
+  })
+);
 app.use(cookieParser());
-// app.use(express.static(path.join(__dirname, 'public')));
 
+app.use("/mwl", mwlRouter);
+app.use("/pacs", pacsRouter);
+app.use("/pacs", ecgForwarderRouter);
+app.use("/pacs", patientViewRouter);
+app.use("/ai", aiRouter);
+app.use("/simulate", simulateRouter);
 
-app.use('/mwl', mwlRouter);
-app.use('/pacs', pacsRouter);
-app.use('/ai', aiRouter);
-app.use('/simulate', simulateRouter);
-
-// catch 404 and forward to error handler
-app.use(function(req, res, next) {
+app.use((req, res, next) => {
   next(createError(404));
 });
 
-// error handler
-app.use(function(err, req, res, next) {
-  // set locals, only providing error in development
-    // res.locals.message = err.message;
-    // res.locals.error = req.app.get('env') === 'development' ? err : {};
+app.use((err, req, res, next) => {
   console.error("ERROR:", err.message);
-  // render the error page
-  // res.status(err.status || 500);
-  // res.render('error');
   res.status(err.status || 500).json({
-    error: err.message
+    error: err.message,
   });
 });
-
 
 module.exports = app;
