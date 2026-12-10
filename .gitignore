@@ -8,6 +8,7 @@ temp/
 data/ftp_incoming/
 data/orthanc-db/
 data/edan_incoming/
+data/worklists/
 
 # Dependency directories
 node_modules/

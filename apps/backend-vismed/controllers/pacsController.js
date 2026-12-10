@@ -72,7 +72,12 @@ function createPacsController({
         tempPath,
         metadata,
         optionalMetadata,
-        config
+        config,
+        undefined,
+        {
+          originalname: req.file.originalname,
+          mimetype: req.file.mimetype,
+        }
       );
       return res.json(result);
     } catch (err) {
