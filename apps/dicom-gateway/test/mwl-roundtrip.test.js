@@ -8,6 +8,10 @@ const express = require("express");
 const axios = require("axios");
 const { createMwlMakeRouter } = require("../routes/mwl-server/mwl-make");
 const { createMwlReadRouter } = require("../routes/mwl-server/mwl-read");
+const {
+  DEFAULT_WORKLIST_DIR,
+  resolveWorklistDir,
+} = require("../routes/mwl-server/worklist-dir");
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -160,4 +164,28 @@ test("MWL conversion failure returns JSON and removes temporary files", async (t
 
   assert.equal(fs.readdirSync(tempDir).length, 0);
   assert.equal(fs.readdirSync(worklistDir).length, 0);
+});
+
+test("resolveWorklistDir avoids standalone /var/lib/orthanc/worklists fallback and creates missing dir", async (t) => {
+  assert.equal(resolveWorklistDir({}), DEFAULT_WORKLIST_DIR);
+  assert.notEqual(DEFAULT_WORKLIST_DIR, "/var/lib/orthanc/worklists");
+
+  const customDir = path.join(os.tmpdir(), "vismed-mwl-custom-dir");
+  assert.equal(resolveWorklistDir({ WORKLIST_DIR: customDir }), path.resolve(customDir));
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vismed-mwl-empty-"));
+  const freshDir = path.join(root, "nested-worklists");
+  const app = express();
+  app.use(createMwlReadRouter({ env: { WORKLIST_DIR: freshDir } }));
+  const server = http.createServer(app);
+  const baseUrl = await listen(server);
+  t.after(async () => {
+    await close(server);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const response = await axios.get(`${baseUrl}/mwl-get`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.data, []);
+  assert.equal(fs.existsSync(freshDir), true);
 });

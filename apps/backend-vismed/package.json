@@ -13,6 +13,7 @@
     "debug": "~2.6.9",
     "dotenv": "^17.3.1",
     "express": "^4.22.1",
+    "form-data": "^4.0.6",
     "http-errors": "~1.6.3",
     "jade": "^0.29.0",
     "morgan": "^1.10.1",

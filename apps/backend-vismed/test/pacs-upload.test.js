@@ -68,9 +68,9 @@ test("PACS upload proxy validates metadata, forwards optional fields, and preser
   process.env.ENDPOINT = await listen(gatewayServer);
   process.env.UPLOAD_TEMP_DIR = tempDir;
 
-  const routePath = require.resolve("../routes/pacs-post");
+  const routePath = require.resolve("../routes/pacs");
   delete require.cache[routePath];
-  const pacsRouter = require("../routes/pacs-post");
+  const pacsRouter = require("../routes/pacs");
   const app = express();
   app.use("/pacs", pacsRouter);
   const backendServer = http.createServer(app);
@@ -118,10 +118,10 @@ test("PACS upload proxy rejects missing required metadata and removes its tempor
   process.env.ENDPOINT = await listen(gatewayServer);
   process.env.UPLOAD_TEMP_DIR = tempDir;
 
-  const routePath = require.resolve("../routes/pacs-post");
+  const routePath = require.resolve("../routes/pacs");
   delete require.cache[routePath];
   const app = express();
-  app.use("/pacs", require("../routes/pacs-post"));
+  app.use("/pacs", require("../routes/pacs"));
   const backendServer = http.createServer(app);
   const backendUrl = await listen(backendServer);
 

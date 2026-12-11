@@ -3,6 +3,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { resolveWorklistDir } = require("./worklist-dir");
 
 function cleanDicomValue(value) {
   return String(value ?? "")
@@ -50,7 +51,7 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
 
   router.post("/mwl-post", (req, res) => {
     const data = req.body || {};
-    const worklistDir = env.WORKLIST_DIR || "/var/lib/orthanc/worklists";
+    const worklistDir = resolveWorklistDir(env);
     const tempRoot = env.MWL_TEMP_DIR || os.tmpdir();
     const dump2dcmPath = env.DUMP2DCM_PATH || "dump2dcm";
     const accession = cleanDicomValue(data.accessionNumber);

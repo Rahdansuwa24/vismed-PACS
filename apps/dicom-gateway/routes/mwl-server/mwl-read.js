@@ -3,6 +3,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
+const { resolveWorklistDir } = require("./worklist-dir");
 
 const execFileAsync = promisify(execFile);
 
@@ -37,10 +38,11 @@ function createMwlReadRouter({
   const router = express.Router();
 
   router.get("/mwl-get", async (req, res) => {
-    const worklistDir = env.WORKLIST_DIR || "/var/lib/orthanc/worklists";
+    const worklistDir = resolveWorklistDir(env);
     const dcm2jsonPath = env.DCM2JSON_PATH || "dcm2json";
 
     try {
+      await fs.mkdir(worklistDir, { recursive: true });
       const files = await fs.readdir(worklistDir);
       const worklistFiles = files.filter((file) => file.endsWith(".wl"));
       const results = [];
