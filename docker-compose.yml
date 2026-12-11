@@ -41,3 +41,41 @@ services:
       - "60000-60010:60000-60010"
     volumes:
       - ${FTP_INCOMING_DIR:-./data/ftp_incoming}:/data/edan_incoming
+
+  backend-vismed:
+    build: ./apps/backend-vismed
+    restart: unless-stopped
+    depends_on:
+      - orthanc
+    ports:
+      - "127.0.0.1:3000:3000"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      PACS_URL: http://orthanc:8042
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_USERNAME: ${ORTHANC_USERNAME:?Set ORTHANC_USERNAME in .env}
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?Set ORTHANC_PASSWORD in .env}
+      OHIF_VIEWER_URL: ${OHIF_VIEWER_URL:-http://127.0.0.1:8080/ohif/viewer}
+      ENDPOINT: http://host.docker.internal:4000/api
+      DICOM_EXTRACTOR_URL: http://host.docker.internal:4000/api/decode-dicom
+      DICOM_ANALYSIS_URL: http://host.docker.internal:4000/api/decode-dicom/study-analysis
+      DICOM_BRIDGE_URL: http://host.docker.internal:4000/dicom-mcp
+      OLLAMA_HOST: http://host.docker.internal:4000/api/ollama
+      VISMED_AI_URL: http://127.0.0.1:3000/ai/dicom-analysis
+      REQUEST_BODY_LIMIT: ${REQUEST_BODY_LIMIT:-50mb}
+      MAX_VIDEO_UPLOAD_BYTES: ${MAX_VIDEO_UPLOAD_BYTES:-524288000}
+      ECG_LOG_FILE_PATH: /app/tmp/ecg/ecg-logs.json
+    volumes:
+      - backend-ecg-logs:/app/tmp/ecg
+
+  frontend:
+    build: ./apps/frontend
+    restart: unless-stopped
+    depends_on:
+      - backend-vismed
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8081}:80"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+volumes:
+  backend-ecg-logs:
