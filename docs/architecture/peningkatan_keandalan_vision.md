@@ -2,6 +2,8 @@
 
 Dokumen ini merangkum empat pilar utama MLOps Medis (*Medical Machine Learning Operations*) untuk meningkatkan akurasi dan keandalan klinis dari model-model AI yang terpasang pada VisMed PACS, lengkap dengan status implementasinya saat ini.
 
+**Konteks deployment saat ini:** `ai-vision-service` berjalan pada host VM port `5000` dan dipanggil oleh `dicom-gateway` pada host VM port `4000`; lima layanan lain berjalan dalam Compose. Rute `/api` dari browser melewati Nginx frontend ke gateway host. Lihat [panduan instalasi](../installation/INSTALLATION_GUIDE.md) untuk topologi. Status pilar di bawah adalah catatan riset/model, bukan petunjuk menjalankan service.
+
 ---
 
 ## Ringkasan Status Implementasi Pilar Keandalan
@@ -24,7 +26,7 @@ Dokumen ini merangkum empat pilar utama MLOps Medis (*Medical Machine Learning O
 
 - `[ ]` **Pilar 4: Feedback Loop & Active Learning (Umpan Balik Dokter)**
   - **Deskripsi**: Mengintegrasikan tombol interaktif di Frontend UI (`[Setuju] / [Koreksi]`) agar radiolog dapat mengoreksi temuan AI yang salah. Kasus yang dikoreksi secara otomatis dipindahkan oleh backend ke direktori data training khusus untuk bahan siklus pelatihan ulang model berikutnya.
-  - **Langkah Tindak Lanjut**: Menambahkan tombol feedback di Frontend (`ChatPage.jsx`) dan membuat endpoint baru `/api/ai/feedback` di backend.
+  - **Langkah Tindak Lanjut**: Menambahkan tombol feedback di `apps/frontend/src/features/chat/ChatPage.jsx` dan menetapkan pemilik route feedback sebelum implementasi. Prefix `/api` saat ini diteruskan ke gateway host, sedangkan route backend memakai `/ai`; usulan `/api/ai/feedback` belum menjadi endpoint backend yang tersedia.
 
 ---
 

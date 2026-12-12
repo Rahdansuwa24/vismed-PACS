@@ -2,6 +2,8 @@
 
 Dokumen ini berisi panduan teknis deployment modul **VisMed ECG Forwarder** ke PC klien poliklinik/ruangan di lingkungan Rumah Sakit, mencakup topologi jaringan Skema B (1 PC per 1 Modalitas), konfigurasi IP, aturan firewall, pembuatan executable, serta konfigurasi auto-start Windows Task Scheduler.
 
+**Status arsitektur:** Skema PC per alat di bawah adalah opsi deployment terpisah. Deployment Compose VM saat ini menjalankan `ecg-forwarder` bersama `orthanc` (`orthancteam/orthanc:26.11.1`), `ohif`, `backend-vismed`, dan `frontend`; `dicom-gateway:4000` dan `ai-vision-service:5000` tetap di host VM. Untuk konfigurasi Compose dan Nginx host, lihat [panduan Docker Compose](../../infra/docker/README.md) dan [panduan instalasi](../installation/INSTALLATION_GUIDE.md).
+
 ---
 
 ## 1. Topologi Arsitektur Lapangan (Skema B: Terdistribusi)
@@ -26,8 +28,8 @@ Pada operasional rumah sakit sesungguhnya, modalitas EKG (**EDAN SE-1200 Express
                                                             ┌──────────────────────────────────────┐
                                                             │ Server Pusat VisMed / VM Linux       │
                                                             │ (IP Server VM: <PACS_VM_IP>)           │
-                                                            │ ├─ Orthanc PACS (Port 8042)          │
-                                                            │ └─ Backend Telemetri (Port 3000)     │
+                                                            │ ├─ Nginx host HTTPS (Orthanc HTTP)   │
+                                                            │ └─ Nginx host HTTPS (backend UI/API) │
                                                             └──────────────────┬───────────────────┘
                                                                                │
                                                                                ▼
@@ -53,36 +55,35 @@ Pada operasional rumah sakit sesungguhnya, modalitas EKG (**EDAN SE-1200 Express
      * **Remote Path:** `/` (atau kosongkan)
      * **Auto Transmission:** On
 4. **URL Server Pusat di File `.env`:**
-   * Parameter `ORTHANC_URL` dan `BACKEND_URL` pada setiap PC forwarder harus mengarah ke **IP Server Pusat / VM**, bukan `localhost`/`127.0.0.1`:
-     * `ORTHANC_URL=http://<PACS_VM_IP>:8042`
-     * `BACKEND_URL=http://<PACS_VM_IP>:3000`
+   * Forwarder pada PC alat memakai endpoint HTTPS yang memang disediakan Nginx host atau endpoint internal yang disetujui pengelola jaringan. HTTP Orthanc `8042` dan backend `3000` pada Compose hanya terikat `127.0.0.1` VM, sehingga tidak dapat diakses langsung dari PC alat. Pastikan route Orthanc HTTP yang dibutuhkan forwarder tersedia di Nginx host sebelum mengaktifkan opsi PC terpisah. `BACKEND_URL` untuk log dan heartbeat bersifat opsional; periksa apakah route `/pacs` diteruskan oleh Nginx host.
+   * Forwarder **di dalam Compose VM** memakai `ORTHANC_URL=http://orthanc:8042` dan `BACKEND_URL=http://backend-vismed:3000`. Port FTP `21` di host dipetakan ke `2121` dalam container; port pasif `60000-60010` serta `FTP_MASQUERADE_ADDRESS=<PROD_VM_IP>` perlu disesuaikan dengan IP VM yang dijangkau alat.
 
 ---
 
 ## 2. Template Konfigurasi Produksi (`.env`)
 
-Pada setiap PC klien, buat file `.env` di folder forwarder dan sesuaikan identitas ruangannya:
+Template berikut hanya untuk opsi PC klien terpisah. Siapkan route HTTPS ke API Orthanc yang diautentikasi sebelum menggunakannya; contoh `ORTHANC_URL` di bawah adalah placeholder route, bukan route yang otomatis dibuat oleh Nginx host. Untuk Compose VM, gunakan nilai internal pada bagian sebelumnya dan [panduan instalasi](../installation/INSTALLATION_GUIDE.md).
 
 ```env
 # ==========================================================
 # KONFIGURASI FORWARDER ECG PRODUKSI (PC RUANG EKG 1)
 # ==========================================================
 
-# Embedded FTP EDAN (Dengarkan semua kartu jaringan PC/container ini pada port 21)
+# Embedded FTP EDAN pada PC alat (port 21)
 FTP_HOST=0.0.0.0
 FTP_PORT=21
 FTP_USERNAME=<FTP_USERNAME>
 FTP_PASSWORD=<FTP_PASSWORD>
 FTP_ROOT=D:/PA/EDAN/EDAN
 
-# Orthanc PACS Central (Arahkan ke IP Server VM Pusat)
-ORTHANC_URL=http://<PACS_VM_IP>:8042
+# Orthanc PACS Central melalui route HTTPS yang disiapkan pengelola VM
+ORTHANC_URL=https://<DOMAIN_RS>/<ORTHANC_API_PREFIX>
 ORTHANC_USERNAME=<orthanc_username>
 ORTHANC_PASSWORD=<orthanc_password>
 ORTHANC_RETRIES=3
 
 # Backend Monitoring & Telemetri Realtime
-BACKEND_URL=http://<PACS_VM_IP>:3000
+BACKEND_URL=https://<DOMAIN_RS>
 HEARTBEAT_SECONDS=10
 
 # Konkurensi Pemrosesan PDF (Rendah agar hemat CPU PC Klien)
@@ -94,9 +95,9 @@ DICOM_AET=VISMED_FORWARDER
 DICOM_INSTITUTION_NAME=<HOSPITAL_NAME>
 
 # Integrasi SIMRS (Diisi sesuai endpoint resmi Tim IT RS)
-SIMRS_CHECK_PELAYANAN_URL=https://api.example-hospital.com/registration/get-pelayanan-by-id
-SIMRS_GET_TOKEN_URL=https://api.example-hospital.com/auth
-SIMRS_UPLOAD_ECG_URL=https://api.example-hospital.com/hasil-penunjang/upload-hasil-ecg
+SIMRS_CHECK_PELAYANAN_URL=<SIMRS_CHECK_PELAYANAN_URL>
+SIMRS_GET_TOKEN_URL=<SIMRS_GET_TOKEN_URL>
+SIMRS_UPLOAD_ECG_URL=<SIMRS_UPLOAD_ECG_URL>
 SIMRS_TOKEN_TTL_SECONDS=300
 ```
 
