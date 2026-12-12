@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import logo from "../../../assets/vismed-logo.png";
 
 const PatientAccessModal = ({
@@ -5,20 +6,21 @@ const PatientAccessModal = ({
   setPatientIdInput,
   handlePatientAccess,
   isLoading,
-  error
+  error,
+  onBack
 }) => {
   return (
     <div className="pv-access-overlay">
       <div className="pv-access-modal">
         <img
           src={logo}
-          alt=""
+          alt="VisMed Logo"
           className="pv-access-logo"
         />
 
         <h2>Patient Access Verification</h2>
 
-        <p>
+        <p className="pv-access-subtitle">
           Enter your Patient ID to access
           radiology examination results.
         </p>
@@ -28,7 +30,7 @@ const PatientAccessModal = ({
         {isLoading ? (
           <div className="pv-loading-container">
             <div className="pv-spinner"></div>
-            <p style={{ color: '#00ffcc', fontWeight: 500, margin: '12px 0 0 0', fontSize: '14px' }}>
+            <p className="pv-loading-text">
               Memuat dan mendekode citra PACS...
             </p>
           </div>
@@ -48,6 +50,7 @@ const PatientAccessModal = ({
             />
 
             <button
+              type="button"
               className="pv-access-button"
               onClick={handlePatientAccess}
             >
@@ -56,17 +59,34 @@ const PatientAccessModal = ({
           </>
         )}
 
+        <button
+          type="button"
+          className="pv-access-back"
+          onClick={onBack}
+        >
+          <ArrowLeft size={15} />
+          <span>Back to Dashboard</span>
+        </button>
+
         <div className="pv-access-demo">
-          <span>Demo ID (Orthanc PACS)</span>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', marginTop: '6px' }}>
-            <div>
-              <span style={{ fontSize: '10px', color: '#64748B', display: 'block' }}>US (OLGA AYU)</span>
-              <p style={{ margin: '2px 0 0 0', color: '#00ffcc', fontSize: '14px', fontWeight: '600', cursor: 'pointer' }} onClick={() => setPatientIdInput('685420')}>685420</p>
-            </div>
-            <div>
-              <span style={{ fontSize: '10px', color: '#64748B', display: 'block' }}>CT (Lung/PET)</span>
-              <p style={{ margin: '2px 0 0 0', color: '#00d4ff', fontSize: '14px', fontWeight: '600', cursor: 'pointer' }} onClick={() => setPatientIdInput('TCGA-50-6592')}>TCGA-50-6592</p>
-            </div>
+          <span className="pv-access-demo-title">Demo ID (Orthanc PACS)</span>
+          <div className="pv-access-demo-grid">
+            <button
+              type="button"
+              className="pv-access-demo-chip"
+              onClick={() => setPatientIdInput('685420')}
+            >
+              <span className="pv-access-demo-label">US (OLGA AYU)</span>
+              <span className="pv-access-demo-id is-teal">685420</span>
+            </button>
+            <button
+              type="button"
+              className="pv-access-demo-chip"
+              onClick={() => setPatientIdInput('TCGA-50-6592')}
+            >
+              <span className="pv-access-demo-label">CT (Lung/PET)</span>
+              <span className="pv-access-demo-id is-sky">TCGA-50-6592</span>
+            </button>
           </div>
         </div>
       </div>

@@ -137,6 +137,7 @@ function PatientViewerPage() {
                     handlePatientAccess={handlePatientAccess}
                     isLoading={isLoading}
                     error={error}
+                    onBack={() => navigate('/')}
                 />
             )}
 

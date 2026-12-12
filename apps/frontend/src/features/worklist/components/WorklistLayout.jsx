@@ -80,11 +80,14 @@ const WorklistLayout = ({
           </div>
 
           <h4>Radiographer</h4>
-          <span>User</span>
+          <span className="genesysris-role-badge">User</span>
         </div>
 
         <div className="genesysris-menu">
-          <div
+          <div className="genesysris-menu-title">Navigation</div>
+
+          <button
+            type="button"
             className={`genesysris-menu-item ${activeMenu === "home" ? "active" : ""}`}
             onClick={() => {
               setActiveMenu("home");
@@ -93,9 +96,10 @@ const WorklistLayout = ({
           >
             <FaHome />
             <span>Home</span>
-          </div>
+          </button>
 
-          <div
+          <button
+            type="button"
             className={`genesysris-menu-item ${activeMenu === "register" ? "active" : ""}`}
             onClick={() => {
               setActiveMenu("register");
@@ -104,7 +108,7 @@ const WorklistLayout = ({
           >
             <FaClipboardList />
             <span>Register</span>
-          </div>
+          </button>
 
           {/* <div className="genesysris-menu-title">WORKLIST</div> */}
 
@@ -174,7 +178,9 @@ const WorklistLayout = ({
 
           <div className="genesysris-header-right">
             <button
+              type="button"
               className="genesysris-right-toggle"
+              aria-label="Toggle actions sidebar"
               onClick={() => {
                 setSidebarPinned(!sidebarPinned);
                 setRightMenu(!rightMenu);
@@ -207,6 +213,8 @@ const WorklistLayout = ({
           if (!sidebarPinned) setRightMenu(false);
         }}
       >
+        {rightMenu && <div className="genesysris-rightbar-title">Actions</div>}
+
         {/* <button className="genesysris-action-btn">
           <FaUserCog />
           {rightMenu && <span>Setting</span>}
@@ -217,13 +225,19 @@ const WorklistLayout = ({
           {rightMenu && <span>Edit</span>}
         </button> */}
 
-        <button className="genesysris-action-btn">
+        <button
+          type="button"
+          className="genesysris-action-btn"
+          title="Export to Excel"
+        >
           <FaFileExcel />
           {rightMenu && <span>Export to Excel</span>}
         </button>
 
         <button
+          type="button"
           className="genesysris-action-btn"
+          title="Process"
           onClick={async () => {
             if (!selectedPatient) {
               alert("Silakan pilih pasien terlebih dahulu menggunakan tombol Select.");
@@ -252,10 +266,11 @@ const WorklistLayout = ({
           {rightMenu && <span>Process</span>}
         </button>
 
-        <button 
+        <button
+          type="button"
           className={`genesysris-action-btn ${isSelectActive ? "genesysris-btn-active" : ""}`}
+          title="Select"
           onClick={onSelectClick}
-          style={isSelectActive ? { backgroundColor: "#00d4ff", color: "#090d16" } : {}}
         >
           <FaCheck />
           {rightMenu && <span>Select</span>}
@@ -267,7 +282,9 @@ const WorklistLayout = ({
         </button> */}
 
         <button
+          type="button"
           className="genesysris-action-btn"
+          title="Refresh"
           onClick={onRefresh}
           disabled={isRefreshing || isSaving}
           aria-label="Refresh worklist"
@@ -276,9 +293,15 @@ const WorklistLayout = ({
           {rightMenu && <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>}
         </button>
 
-        <button className="genesysris-filter-btn">
+        <div className="genesysris-rightbar-divider" aria-hidden="true" />
+
+        <button
+          type="button"
+          className="genesysris-filter-btn"
+          title="Filter"
+        >
           <FaFilter />
-          {rightMenu && " Filter"}
+          {rightMenu && <span>Filter</span>}
         </button>
       </aside>
 

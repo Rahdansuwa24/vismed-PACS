@@ -4,7 +4,19 @@ const DashboardCardGrid = ({ cards, navigate }) => {
   return (
     <div className="vismedX_cardGrid">
       {cards.map((item, i) => (
-        <div key={i} className="vismedX_card">
+        <div
+          key={i}
+          className="vismedX_card"
+          role="button"
+          tabIndex={0}
+          onClick={() => navigate(item.path)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              navigate(item.path);
+            }
+          }}
+        >
 
           <div className="vismedX_iconBox">
             {item.icon}
@@ -18,11 +30,7 @@ const DashboardCardGrid = ({ cards, navigate }) => {
           <div className="vismedX_cardFooter">
             {item.info && <div className="vismedX_tag">{item.info}</div>}
 
-            <div
-              className="vismedX_launch"
-              onClick={() => navigate(item.path)}
-              style={{ cursor: "pointer" }}
-            >
+            <div className="vismedX_launch">
               Launch <ArrowRight size={14} />
             </div>
           </div>

@@ -32,34 +32,40 @@
 
   border: 1px solid rgba(255, 255, 255, 0.08);
 
-  border-radius: 32px;
+  border-radius: 28px;
 
-  padding: 36px;
+  padding: 36px 32px 28px;
 
   text-align: center;
 }
 
 .pv-access-logo {
-  width: 70px;
-  margin-bottom: 24px;
+  width: 64px;
+  display: block;
+  margin: 0 auto 18px;
 }
 
 .pv-access-modal h2 {
-  font-size: 28px;
-  margin-bottom: 14px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin: 0 0 10px;
 }
 
-.pv-access-modal p {
+.pv-access-subtitle {
   color: #94a3b8;
-  line-height: 1.7;
-  margin-bottom: 28px;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0 0 24px;
 }
 
 .pv-access-input {
   width: 100%;
-  height: 58px;
+  box-sizing: border-box;
+  height: 52px;
 
-  border-radius: 16px;
+  border-radius: 14px;
 
   border: 1px solid rgba(255, 255, 255, 0.08);
 
@@ -67,64 +73,149 @@
 
   color: white;
 
-  padding: 0 18px;
+  padding: 0 16px;
 
   outline: none;
 
-  font-size: 16px;
+  font-size: 15px;
 
-  margin-bottom: 18px;
+  margin-bottom: 12px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .pv-access-input:focus {
   border-color: #00c2a8;
+  box-shadow: 0 0 0 3px rgba(0, 194, 168, 0.16);
 }
 
 .pv-access-button {
   width: 100%;
-  height: 56px;
+  height: 52px;
 
   border: none;
 
-  border-radius: 16px;
+  border-radius: 14px;
 
-  background: linear-gradient(90deg, #00c2a8, #00d4ff);
+  background: linear-gradient(90deg, #00b89f, #00c4ee);
 
-  color: white;
+  color: #ffffff;
 
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 
   cursor: pointer;
 
-  transition: 0.3s;
+  box-shadow: 0 8px 20px rgba(0, 194, 168, 0.24);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
 }
 
 .pv-access-button:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(0, 194, 168, 0.32);
+  filter: brightness(1.03);
+}
+
+.pv-access-back {
+  margin-top: 10px;
+  width: 100%;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.pv-access-back svg {
+  transition: transform 0.2s ease;
+}
+
+.pv-access-back:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+}
+
+.pv-access-back:hover svg {
+  transform: translateX(-3px);
+}
+
+.pv-access-back:focus-visible {
+  outline: 2px solid #00c2a8;
+  outline-offset: 2px;
+}
+
+.pv-loading-text {
+  color: #2dd4bf;
+  font-weight: 500;
+  margin: 12px 0 0;
+  font-size: 14px;
 }
 
 .pv-access-demo {
-  margin-top: 24px;
+  margin-top: 20px;
 
   padding-top: 18px;
 
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.pv-access-demo span {
+.pv-access-demo-title {
   color: #64748b;
   font-size: 12px;
 }
 
-.pv-access-demo p {
-  margin-top: 6px;
+.pv-access-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 10px;
+}
 
-  color: #00ffcc;
+.pv-access-demo-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
 
-  font-size: 15px;
+.pv-access-demo-chip:hover {
+  border-color: rgba(0, 194, 168, 0.4);
+  background: rgba(0, 194, 168, 0.08);
+  transform: translateY(-1px);
+}
 
+.pv-access-demo-label {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.pv-access-demo-id {
+  font-size: 13px;
   font-weight: 600;
+}
+
+.pv-access-demo-id.is-teal {
+  color: #2dd4bf;
+}
+
+.pv-access-demo-id.is-sky {
+  color: #38bdf8;
 }
 
 /* HEADER */

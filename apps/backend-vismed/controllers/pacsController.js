@@ -1,4 +1,5 @@
 const fs = require("fs");
+const axios = require("axios");
 const { getConfig, requireEndpoint } = require("../config/env");
 const {
   OPTIONAL_VIDEO_METADATA_FIELDS,
@@ -33,6 +34,7 @@ function createPacsController({
   listStudiesFn = listStudies,
   forwardVideoFn = forwardVideoToGateway,
   fsModule = fs,
+  httpClient = axios,
 } = {}) {
   async function getStudies(req, res) {
     try {
@@ -94,8 +96,35 @@ function createPacsController({
     }
   }
 
+  async function getSystemStatus(req, res) {
+    const config = configProvider();
+    const orthancBase = config.pacsUrl || config.orthancUrl || "http://127.0.0.1:8042";
+    let orthancActive = false;
+    let orthancError = null;
+
+    try {
+      const requestOptions = { timeout: 3000 };
+      if (config.orthancAuth?.username) {
+        requestOptions.auth = config.orthancAuth;
+      }
+      await httpClient.get(`${orthancBase}/system`, requestOptions);
+      orthancActive = true;
+    } catch (err) {
+      orthancError = err.response?.data?.error || err.message || "Orthanc unreachable";
+    }
+
+    return res.json({
+      status: "active",
+      backend: "active",
+      orthanc: orthancActive ? "active" : "offline",
+      orthancError,
+      checkedAt: new Date().toISOString(),
+    });
+  }
+
   return {
     getStudies,
+    getSystemStatus,
     uploadVideo,
   };
 }

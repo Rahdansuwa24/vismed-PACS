@@ -11,6 +11,7 @@ function createPacsRouter({
   const router = express.Router();
 
   router.get("/studies", pacsController.getStudies);
+  router.get("/system-status", pacsController.getSystemStatus);
   // Compatibility alias for clients still querying MWL under /pacs/get-mwl.
   router.get("/get-mwl", worklistController.getMwl);
   router.post("/upload-videos", uploadMiddleware, pacsController.uploadVideo);
