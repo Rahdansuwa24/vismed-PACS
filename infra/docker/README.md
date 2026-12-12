@@ -10,7 +10,7 @@ di host untuk gateway.
 Buat direktori volume terlebih dahulu dengan user non-root (`pacs`, UID/GID `1000:1000`) sebelum menyalakan container agar tidak terjadi `PermissionError`:
 
 ```bash
-mkdir -p /home/pacs/pacs-data/orthanc-db /home/pacs/pacs-data/ftp_incoming
+mkdir -p /home/pacs/pacs-data/orthanc-db /home/pacs/pacs-data/ftp_incoming /home/pacs/pacs-data/worklists
 cd ~/servers
 cp .env.docker.example .env
 cp apps/forwarder/.env.example apps/forwarder/.env
@@ -20,7 +20,7 @@ Gunakan perintah salin di atas hanya untuk instalasi baru. Pada VM yang sudah
 berjalan, tambahkan pengaturan yang diperlukan ke konfigurasi yang ada.
 
 Lalu isi:
-- `~/servers/.env`: `ORTHANC_USERNAME`, `ORTHANC_PASSWORD`, `OHIF_BUILD_DIR=/var/www/html/ohif`, `ORTHANC_DB_DIR=/home/pacs/pacs-data/orthanc-db`, `FTP_INCOMING_DIR=/home/pacs/pacs-data/ftp_incoming`
+- `~/servers/.env`: `ORTHANC_USERNAME`, `ORTHANC_PASSWORD`, `OHIF_BUILD_DIR=/var/www/html/ohif`, `ORTHANC_DB_DIR=/home/pacs/pacs-data/orthanc-db`, `FTP_INCOMING_DIR=/home/pacs/pacs-data/ftp_incoming`, `WORKLIST_DIR=/home/pacs/pacs-data/worklists`
 - `~/servers/apps/forwarder/.env`:
   - `FTP_PORT=2121` (dipetakan ke port host `21:2121`)
   - `FTP_ROOT=/data/edan_incoming`
@@ -115,3 +115,26 @@ Untuk memvalidasi Compose tanpa membuka konfigurasi aktif, gunakan
 dengan nilai uji nonrahasia untuk `ORTHANC_USERNAME` dan `ORTHANC_PASSWORD`.
 Opsi `--no-env-resolution` mencegah pembacaan env file service ECG saat
 validasi.
+
+## 4. Registrasi Modality DICOM (`orthanc.json`)
+
+`infra/docker/orthanc/orthanc.json` sudah mengaktifkan `Worklists` (MWL `C-FIND`),
+`DicomAet: "VISMED_ORTHANC"`, dan `DicomModalitiesInDatabase: true`.
+
+- **Untuk pendaftaran deklaratif**, tambahkan alat ke `"DicomModalities"` di `orthanc.json`:
+  ```json
+  "DicomModalities": {
+    "CT_MSCT_01": {
+      "AET": "CT_AET",
+      "Host": "192.168.10.21",
+      "Port": 104,
+      "AllowEcho": true,
+      "AllowFindWorklist": true,
+      "AllowStore": true,
+      "AllowMove": true
+    }
+  }
+  ```
+- **Untuk penguncian Production** setelah seluruh alat terdaftar, ubah
+  `"DicomCheckCalledAet": true`, `"DicomAlwaysAllowStore": false`, dan
+  `"DicomAlwaysAllowFindWorklist": false`, lalu `docker compose restart orthanc`.

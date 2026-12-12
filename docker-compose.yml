@@ -12,6 +12,7 @@ services:
     volumes:
       - ./infra/docker/orthanc/orthanc.json:/etc/orthanc/orthanc.json:ro
       - ${ORTHANC_DB_DIR:-./data/orthanc-db}:/var/lib/orthanc/db
+      - ${WORKLIST_DIR:-./data/worklists}:/var/lib/orthanc/worklists:ro
 
   ohif:
     image: nginx:alpine
