@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import axios from "axios";
 import logo from "../../../assets/vismed-logo.png";
 
@@ -118,13 +119,18 @@ const DashboardNavbar = () => {
 
   return (
     <div className="vismedX_navbar">
-      <div className="vismedX_logoBox">
+      <Link
+        to="/"
+        className="vismedX_logoBox"
+        aria-label="Kembali ke Portal Utama VisMed PACS"
+        style={{ textDecoration: "none" }}
+      >
         <img src={logo} alt="logo" className="vismedX_logoImg" />
         <div>
           <h2>VisMed</h2>
           <p>Medical Imaging Platform</p>
         </div>
-      </div>
+      </Link>
 
       <button
         type="button"

@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T10:50:00+07:00",
+  "title": "Design System: VisMed (Visual Medical) Editorial Portal",
+  "extensions": {
+    "colorMeta": {
+      "teal-frame": {
+        "role": "secondary",
+        "displayName": "Sea-Mist Teal Frame",
+        "canonical": "#cfeae6",
+        "tonalRamp": ["#072e2a", "#0b4640", "#0e635a", "#1ea396", "#53c4b9", "#96e7e0", "#cfeae6", "#f8fdfc"]
+      },
+      "teal-canvas": {
+        "role": "neutral",
+        "displayName": "Clinical Mint White",
+        "canonical": "#f8fdfc",
+        "tonalRamp": ["#1f3331", "#3b5653", "#5a7975", "#7f9e9a", "#a7c2be", "#cde2df", "#e3f5f3", "#f8fdfc"]
+      },
+      "teal-surface": {
+        "role": "primary",
+        "displayName": "VisMed Deep Teal",
+        "canonical": "#0b4640",
+        "tonalRamp": ["#041e1b", "#072e2a", "#0b4640", "#0e635a", "#1ea396", "#53c4b9", "#96e7e0", "#e3f5f3"]
+      },
+      "teal-brand": {
+        "role": "primary",
+        "displayName": "VisMed Logo Teal",
+        "canonical": "#1ea396",
+        "tonalRamp": ["#072e2a", "#0e635a", "#168277", "#1ea396", "#46b9ad", "#6dd1c9", "#96e7e0", "#e3f5f3"]
+      },
+      "amber-local-fg": {
+        "role": "neutral",
+        "displayName": "Amber Local Ink",
+        "canonical": "#7a4604",
+        "tonalRamp": ["#3b2101", "#593302", "#7a4604", "#a36008", "#d97706", "#f59e0b", "#fcd34d", "#fef3c7"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display Wordmark",
+        "purpose": "Hero monumental VisMed® wordmark."
+      },
+      "title": {
+        "displayName": "Instrument Serif Italic",
+        "purpose": "Editorial italic subtitle on gateway dock cards."
+      },
+      "body": {
+        "displayName": "Clinical Body",
+        "purpose": "Concise gateway descriptions and header labels."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card-ambient",
+        "value": "0 18px 40px -22px rgba(7, 46, 42, 0.2)",
+        "purpose": "Resting elevation for the framed canvas and primary VisMed card."
+      },
+      {
+        "name": "card-lift",
+        "value": "0 24px 48px -20px rgba(7, 46, 42, 0.3)",
+        "purpose": "Hover elevation on the primary VisMed card."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-editorial",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Crisp deceleration on pill CTAs and primary gateway card."
+      }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "768px" },
+      { "name": "tablet", "value": "1024px" },
+      { "name": "desktop-max", "value": "1360px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Pill CTA",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "VisMed deep-teal editorial pill button with circular white arrow badge.",
+      "html": "<a class=\"ds-pill-cta\" href=\"#dashboard\"><span>Buka VisMed</span><span class=\"ds-pill-arrow\" aria-hidden=\"true\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></span></a>",
+      "css": ".ds-pill-cta { display: inline-flex; align-items: center; gap: 12px; min-height: 42px; padding: 4px 5px 4px 16px; border-radius: 999px; background-color: #0b4640; color: #ffffff; font-family: \"Schibsted Grotesk\", sans-serif; font-size: 0.8125rem; font-weight: 500; text-decoration: none; transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-pill-cta:hover { background-color: #0e635a; transform: translateY(-1px); } .ds-pill-cta:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(30, 163, 150, 0.36); } .ds-pill-arrow { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 999px; background-color: #ffffff; color: #072e2a; }"
+    },
+    {
+      "name": "Primary Gateway Card (VisMed)",
+      "kind": "card",
+      "refersTo": "card-dock-primary",
+      "description": "Deep teal interactive gateway card linking directly to /dashboard.",
+      "html": "<a class=\"ds-dock-primary\" href=\"#dashboard\"><div class=\"ds-dock-top\"><span class=\"ds-tag-live\">Aktif</span><span class=\"ds-circle\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></span></div><strong>VisMed</strong><em>Platform Klinis &amp; AI</em><p>Workspace pencitraan medis, worklist radiologi, konversi video, dan VisMed AI.</p></a>",
+      "css": ".ds-dock-primary { display: flex; flex-direction: column; gap: 8px; padding: 20px; border-radius: 18px; background-color: #0b4640; color: #f8fdfc; text-decoration: none; font-family: \"Schibsted Grotesk\", sans-serif; box-shadow: 0 18px 40px -22px rgba(7, 46, 42, 0.2); transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-dock-primary:hover { background-color: #0e635a; transform: translateY(-3px); } .ds-dock-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(30, 163, 150, 0.36); } .ds-dock-top { display: flex; justify-content: space-between; align-items: center; } .ds-tag-live { padding: 4px 10px; border-radius: 999px; background: rgba(248, 253, 252, 0.16); font-size: 0.72rem; font-weight: 600; } .ds-circle { width: 32px; height: 32px; border-radius: 50%; background: #ffffff; color: #072e2a; display: inline-flex; align-items: center; justify-content: center; } .ds-dock-primary strong { font-size: 1.35rem; } .ds-dock-primary em { font-family: \"Instrument Serif\", Georgia, serif; color: #96e7e0; font-size: 1.05rem; } .ds-dock-primary p { margin: 0; font-size: 0.84rem; color: #96e7e0; }"
+    },
+    {
+      "name": "Placeholder Gateway Card (OHIF / Orthanc)",
+      "kind": "card",
+      "refersTo": "card-dock-placeholder",
+      "description": "Non-navigating card for unintegrated OHIF and Local VM Orthanc gateways.",
+      "html": "<div class=\"ds-dock-placeholder\" aria-disabled=\"true\"><div class=\"ds-dock-top\"><span class=\"ds-tag-local\">Local Network VM · Belum Publik</span></div><strong>Orthanc</strong><em>Server Arsip PACS</em><p>Server penyimpanan DICOM pada jaringan lokal VM.</p></div>",
+      "css": ".ds-dock-placeholder { display: flex; flex-direction: column; gap: 8px; padding: 20px; border-radius: 18px; background-color: #ffffff; border: 1px solid rgba(11, 70, 64, 0.14); color: #072e2a; font-family: \"Schibsted Grotesk\", sans-serif; } .ds-dock-top { display: flex; justify-content: space-between; align-items: center; } .ds-tag-local { padding: 4px 10px; border-radius: 999px; background-color: #fef3c7; color: #7a4604; font-size: 0.72rem; font-weight: 600; } .ds-dock-placeholder strong { font-size: 1.35rem; } .ds-dock-placeholder em { font-family: \"Instrument Serif\", Georgia, serif; color: #25534e; font-size: 1.05rem; } .ds-dock-placeholder p { margin: 0; font-size: 0.84rem; color: #25534e; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Optical Clinical Clarity",
+    "overview": "Sistem desain satu-layar ini menerjemahkan identitas Visual Medical (VisMed)—platform analisis radiologi dan pencitraan medis berbasis AI—ke dalam kanvas klinis sejuk berwarna putih-mint (teal-canvas) yang dibingkai oleh pita sea-mist teal (teal-frame) dan ditahan oleh teal gelap (teal-surface) dari palet resmi logo VisMed.",
+    "keyCharacteristics": [
+      "Palet warna diturunkan langsung dari vismed-logo.png (#0E635A hingga #96E7E0) untuk menyatukan merek dengan antarmuka.",
+      "Pojok kiri atas menampilkan ikon logo VisMed tunggal tanpa teks pendamping, disertai identitas ringkas Visual Medical · Pencitraan Medis & AI.",
+      "Aset 3D hero bertema pemindai optik radiologi dan voxel analisis AI, menggantikan metafora kapsul farmasi."
+    ],
+    "rules": [
+      {
+        "name": "The Logo-Derived Palette Rule",
+        "body": "Seluruh rona hijau/teal pada bingkai, tombol, kartu, dan wordmark wajib bersumber dari keluarga warna resmi logo vismed-logo.png.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do tampilkan hanya ikon logo VisMed di pojok kiri atas header landing page tanpa teks tambahan.",
+      "Do gunakan ilustrasi 3D bertema radiologi dan analisis AI yang menyatu via mix-blend-mode: multiply."
+    ],
+    "donts": [
+      "Don't gunakan simbol farmasi (pil/kapsul obat) untuk merepresentasikan Visual Medical.",
+      "Don't tambahkan tautan aktif untuk OHIF dan Orthanc sebelum jalur integrasinya resmi ditentukan.",
+      "Don't gunakan kode warna hex mentah di luar landing-tokens.css."
+    ]
+  }
+}
