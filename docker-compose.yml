@@ -56,7 +56,7 @@ services:
       ORTHANC_URL: http://orthanc:8042
       ORTHANC_USERNAME: ${ORTHANC_USERNAME:?Set ORTHANC_USERNAME in .env}
       ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?Set ORTHANC_PASSWORD in .env}
-      OHIF_VIEWER_URL: ${OHIF_VIEWER_URL:-http://127.0.0.1:8080/ohif/viewer}
+      OHIF_VIEWER_URL: ${OHIF_VIEWER_URL:-http://127.0.0.1/ohif/viewer}
       ENDPOINT: http://host.docker.internal:4000/api
       DICOM_EXTRACTOR_URL: http://host.docker.internal:4000/api/decode-dicom
       DICOM_ANALYSIS_URL: http://host.docker.internal:4000/api/decode-dicom/study-analysis
@@ -74,8 +74,9 @@ services:
     restart: unless-stopped
     depends_on:
       - backend-vismed
+      - ohif
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-8081}:80"
+      - "${FRONTEND_PORT:-80}:80"
     extra_hosts: ["host.docker.internal:host-gateway"]
 
 volumes:

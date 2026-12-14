@@ -1,28 +1,28 @@
 # Panduan Instalasi VisMed PACS
 
-Panduan ini mengikuti `docker-compose.yml` di root repository. Detail volume, Nginx host, migrasi, dan registrasi modality ada di [panduan Docker Compose](../../infra/docker/README.md).
+Panduan ini mengikuti `docker-compose.yml` di root repository. Detail volume, pintu masuk Nginx container, migrasi, dan registrasi modality ada di [panduan Docker Compose](../../infra/docker/README.md).
 
 ## Topologi layanan
 
 | Layanan | Lokasi | Port dan akses |
 | :--- | :--- | :--- |
 | `orthanc` (`orthancteam/orthanc:26.11.1`) | Container `vismed-orthanc` | HTTP `127.0.0.1:8042`; DICOM `4242` pada host VM |
-| `ohif` | Container `vismed-ohif` | `127.0.0.1:8080/ohif/` |
+| `ohif` | Container `vismed-ohif` dengan Nginx untuk aset statis | Internal `ohif:8080`; host `127.0.0.1:8080` |
 | `ecg-forwarder` | Container `vismed-ecg-forwarder` | FTP host `21` → container `2121`; pasif `60000-60010` |
 | `backend-vismed` | Container | `127.0.0.1:3000` |
-| `frontend` | Container Nginx yang menyajikan build React | `127.0.0.1:${FRONTEND_PORT:-8081}` → container `80` |
+| `frontend` | Container Nginx yang menyajikan build React dan menjadi pintu masuk browser | `${FRONTEND_PORT:-80}` pada semua antarmuka host → container `80` |
 | `dicom-gateway` | Proses host VM | `:4000`; container mengakses `host.docker.internal:4000` |
 | `ai-vision-service` | Proses host VM | `:5000`; gateway host mengakses `127.0.0.1:5000` |
 
-Nginx host menjadi pintu masuk HTTPS untuk browser. Ia meneruskan `/` ke frontend, `/ohif/` ke OHIF, dan `/dicom-web/` ke Orthanc. Nginx dalam container frontend meneruskan `/pacs`, `/mwl`, `/ai`, dan `/simulate` ke `backend-vismed:3000`; `/api` dan `/dicom-mcp` ke gateway di `host.docker.internal:4000`. Backend memakai nama service `orthanc:8042` pada jaringan Compose dan `host.docker.internal:4000` untuk gateway. `127.0.0.1` di dalam container menunjuk container itu sendiri, bukan host VM.
+Nginx dalam container frontend menjadi pintu masuk HTTP untuk browser: menyajikan `/`, meneruskan `/ohif/` ke Nginx container OHIF yang menyajikan aset statis, dan `/dicom-web/` langsung ke Orthanc. Ia juga meneruskan `/pacs`, `/mwl`, `/ai`, dan `/simulate` ke `backend-vismed:3000`; `/api` dan `/dicom-mcp` ke gateway di `host.docker.internal:4000`. Backend memakai nama service `orthanc:8042` pada jaringan Compose dan `host.docker.internal:4000` untuk gateway. `127.0.0.1` di dalam container menunjuk container itu sendiri, bukan host VM.
 
 ### Pemetaan menurut fase
 
 | Fase | Alamat browser | Koneksi internal dan jaringan |
 | :--- | :--- | :--- |
-| Development lokal | `http://127.0.0.1:8081`, OHIF `http://127.0.0.1:8080/ohif/`; atau tunnel loopback ke VM uji | Lima container Compose pada host pengembang; gateway host `:4000`, Vision host `:5000`. Jika Compose dan proses host terpisah, sediakan rute container ke gateway. |
-| Staging VM | `http://<STAGING_VM_IP>/` melalui Nginx host port `80`; tunnel loopback untuk uji terbatas | Compose dan dua proses host berada di VM staging. Akses DICOM `4242`, FTP `21`, dan rentang pasif dibatasi ke jaringan alat. |
-| Production VM | `https://<DOMAIN_RS>` melalui Nginx host | Topologi sama; data dan model pada path persisten host. HTTP `8042`, `8080`, `3000`, dan frontend tetap terikat loopback VM. |
+| Development lokal | `http://127.0.0.1/`, OHIF `http://127.0.0.1/ohif/`; jika port 80 bentrok, setel `FRONTEND_PORT=8081`, tambahkan `:8081` pada URL browser dan `OHIF_VIEWER_URL` | Lima container Compose pada host pengembang; gateway host `:4000`, Vision host `:5000`. Jika Compose dan proses host terpisah, sediakan rute container ke gateway. |
+| Staging VM | `http://<STAGING_VM_IP>/` dan `/ohif/` melalui frontend port `80`, tanpa SSH tunnel | Compose dan dua proses host berada di VM staging. Port `80/tcp` harus dapat dijangkau PC melalui jaringan dan firewall; DICOM `4242`, FTP `21`, dan rentang pasif dibatasi ke jaringan alat. |
+| Production VM | `http://<PROD_VM_IP>/` sampai HTTPS container dikonfigurasi; setelah itu `https://<DOMAIN_RS>/` | Topologi sama; data dan model pada disk persisten host. HTTP Orthanc `8042`, OHIF `8080`, dan backend `3000` tetap terikat loopback VM. |
 
 Port `5173` hanya untuk Vite ketika frontend dikembangkan terpisah. Rincian binding dan proxy ada di [panduan Docker Compose](../../infra/docker/README.md).
 
@@ -32,9 +32,9 @@ Salin contoh hanya untuk instalasi baru. Pada instalasi berjalan, tambahkan vari
 
 ### Root `.env` untuk Compose
 
-Mulai dari `.env.docker.example`. Compose membaca `ORTHANC_USERNAME` dan `ORTHANC_PASSWORD` untuk autentikasi Orthanc dan backend. `OHIF_BUILD_DIR` menunjuk build OHIF di host. `OHIF_VIEWER_URL` harus dapat dibuka browser: `http://<STAGING_VM_IP>/ohif/viewer` pada staging, atau `https://<DOMAIN_RS>/ohif/viewer` pada production. `FRONTEND_PORT` menentukan port loopback frontend (default `8081`). `REQUEST_BODY_LIMIT` (default `50mb`) dan `MAX_VIDEO_UPLOAD_BYTES` (default `524288000`, 500 MiB) diteruskan ke backend. Proxy Nginx perlu memberi ruang untuk overhead multipart, misalnya 512 MiB.
+Mulai dari `.env.docker.example`. Compose membaca `ORTHANC_USERNAME` dan `ORTHANC_PASSWORD` untuk autentikasi Orthanc dan backend. `OHIF_BUILD_DIR` menunjuk build OHIF di host. `OHIF_VIEWER_URL` harus dapat dibuka browser: `http://<STAGING_VM_IP>/ohif/viewer` pada staging, atau `https://<DOMAIN_RS>/ohif/viewer` setelah HTTPS production siap. Jangan gunakan `127.0.0.1` untuk browser PC pengguna. `FRONTEND_PORT` menentukan port frontend yang terbuka di jaringan (default `80`); setel `8081` bila port 80 bentrok di development lokal. `REQUEST_BODY_LIMIT` (default `50mb`) dan `MAX_VIDEO_UPLOAD_BYTES` (default `524288000`, 500 MiB) diteruskan ke backend. Proxy Nginx memberi ruang untuk overhead multipart sebesar 512 MiB.
 
-`ORTHANC_DB_DIR`, `FTP_INCOMING_DIR`, dan `WORKLIST_DIR` adalah path **host** untuk bind mount Compose. Default relatifnya `./data/orthanc-db`, `./data/ftp_incoming`, dan `./data/worklists`. Di staging dan production, gunakan direktori persisten di luar checkout, misalnya `/home/pacs/pacs-data/...`. Buat direktori dan atur izin sebelum menjalankan Compose. `WORKLIST_DIR` harus menunjuk direktori host yang **sama** pada root `.env` dan gateway host; container Orthanc membacanya secara read-only di `/var/lib/orthanc/worklists`.
+`ORTHANC_DB_DIR`, `FTP_INCOMING_DIR`, dan `WORKLIST_DIR` adalah path **host** untuk bind mount Compose. Default relatifnya `./data/orthanc-db`, `./data/ftp_incoming`, dan `./data/worklists`. Di staging dan production, gunakan direktori persisten di luar checkout; untuk production disarankan disk atau partisi data terpisah seperti `/mnt/pacs-data/...`. Buat ketiga direktori lebih dahulu dengan `mkdir -p` sebagai user non-root (`pacs`) dan atur izin sebelum `docker compose up -d`, agar Docker tidak membuatnya sebagai `root:root`. `WORKLIST_DIR` harus menunjuk direktori host yang **sama** pada root `.env` dan gateway host; container Orthanc membacanya secara read-only di `/var/lib/orthanc/worklists`.
 
 ### `apps/backend-vismed/.env`
 
@@ -60,11 +60,13 @@ AI Vision host menggunakan `VISION_MAX_FILES`, `VISION_MAX_FILE_BYTES`, dan `VIS
 
 ## Urutan pemasangan VM
 
-1. Siapkan direktori data Orthanc, FTP, worklist, build OHIF, model Vision, dan runtime gateway di host. Samakan `WORKLIST_DIR` gateway dan root `.env`.
+1. Siapkan direktori data Orthanc (`ORTHANC_DB_DIR`), FTP (`FTP_INCOMING_DIR`), dan worklist (`WORKLIST_DIR`) dengan `mkdir -p` sebagai user non-root sebelum Compose dijalankan. Untuk production gunakan disk atau partisi data terpisah, misalnya `/mnt/pacs-data/...`. Siapkan pula build OHIF, model Vision, dan runtime gateway. Samakan `WORKLIST_DIR` gateway dan root `.env`.
 2. Jika Orthanc standalone terpasang pada VM yang sama, hentikan dan nonaktifkan sebelum Compose agar port `4242` dan `8042` tidak bentrok dengan `vismed-orthanc`: `sudo systemctl disable --now orthanc`. Periksa bahwa port tersebut bebas.
-3. Siapkan root `.env` dari `.env.docker.example` serta `apps/forwarder/.env` dari contohnya. Pada staging gunakan HTTP dengan `<STAGING_VM_IP>` dan direktori data staging; pada production gunakan HTTPS dengan `<DOMAIN_RS>` dan `<PROD_VM_IP>` serta direktori data persisten production.
+3. Siapkan root `.env` dari `.env.docker.example` serta `apps/forwarder/.env` dari contohnya. Pada staging setel `FRONTEND_PORT=80` dan `OHIF_VIEWER_URL=http://<STAGING_VM_IP>/ohif/viewer`; pada production gunakan IP VM sampai HTTPS siap, kemudian `https://<DOMAIN_RS>/ohif/viewer`. Gunakan direktori data persisten sesuai fase.
 4. Jalankan AI Vision dan DICOM gateway sebagai layanan host yang dikelola proses VM. Pastikan gateway dapat mengakses Orthanc, Vision, callback backend, dan `WORKLIST_DIR`.
-5. Dari **root repository**, jalankan `docker compose up -d --build`, lalu periksa `docker compose ps`. Konfigurasi Nginx host untuk HTTPS dan route sesuai [panduan Docker Compose](../../infra/docker/README.md).
-6. Uji refresh SPA, OHIF dan DICOMweb, MWL, callback AI, serta alur ECG dan upload dengan data sintetis. Periksa batas upload pada Nginx host, Nginx frontend, dan backend.
+5. Untuk instalasi baru, dari **root repository** jalankan `docker compose up -d --build`, lalu periksa `docker compose ps`. Untuk migrasi dari Nginx host, build image lebih dulu dengan `docker compose build frontend`, kemudian jalankan `sudo systemctl disable --now nginx` dan `docker compose up -d frontend` saat cutover port 80. Langkah terperinci ada di [panduan Docker Compose](../../infra/docker/README.md).
+6. Pastikan port `80/tcp` VM terbuka pada jaringan dan firewall. Dari browser PC tanpa SSH tunnel, uji `/`, `/ohif/`, refresh SPA, DICOMweb, MWL, callback AI, serta alur ECG dan upload dengan data sintetis. Periksa batas upload pada Nginx frontend dan backend.
+
+Untuk HTTPS production nantinya, tambahkan pemetaan `443:443` dan mount sertifikat TLS pada container frontend, blok server `listen 443 ssl` dalam `apps/frontend/nginx.conf`, serta tentukan pengalihan HTTP ke HTTPS. Jangan arahkan browser ke `https://<DOMAIN_RS>` sebelum konfigurasi TLS container siap.
 
 Untuk validasi Compose tanpa membuka file `.env` aktif, gunakan prosedur file sintetis di [panduan Docker Compose](../../infra/docker/README.md).
