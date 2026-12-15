@@ -1,27 +1,34 @@
 window.config = {
-  routerBasename: "/ohif",
+  routerBasename: "/ohif/",
   showStudyList: true,
-  extensions: [],
-  modes: [],
+  extensions: [
+    "@ohif/extension-default",
+    "@ohif/extension-cornerstone",
+    "@ohif/extension-dicom-video",
+    "@ohif/extension-dicom-pdf",
+  ],
+  modes: ["@ohif/mode-basic"],
   customizationService: {},
   showWarningMessageForCrossOrigin: true,
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
+  showCine: true,
   strictZSpacingForVolumeViewport: true,
   maxNumberOfWebWorkers: 3,
   showErrorPage: true,
-  defaultDataSourceName: "dicomweb",
+  defaultDataSourceName: "orthanc",
   dataSources: [
     {
       namespace: "@ohif/extension-default.dataSourcesModule.dicomweb",
-      sourceName: "dicomweb",
+      sourceName: "orthanc",
       friendlyName: "VisMed Orthanc DICOMweb",
       configuration: {
-        name: "orthanc",
+        name: "DCM4CHEE",
         wadoUriRoot: "/dicom-web",
         qidoRoot: "/dicom-web",
         wadoRoot: "/dicom-web",
-        qidoSupportsIncludeField: false,
+        qidoSupportsIncludeField: true,
+        supportsReject: true,
         imageRendering: "wadors",
         thumbnailRendering: "wadors",
         enableStudyLazyLoad: true,
@@ -30,7 +37,35 @@ window.config = {
         dicomUploadEnabled: true,
         singlepart: "bulkdata,pdf,video",
         omitQuotationForMultipartRequest: true,
+        bulkDataURI: {
+          enabled: true,
+          relativeResolution: "studies",
+          transform: (uri) =>
+            uri
+              .replace(/^https?:\/\/[^/]+/, "")
+              .replace(/^\/dicom-web\/studies\/[^/]+\//, ""),
+        },
       },
     },
   ],
+  whiteLabeling: {
+    createLogoComponentFn: function (React) {
+      return React.createElement(
+        "div",
+        { className: "flex items-center gap-2" },
+        [
+          React.createElement("img", {
+            key: "logo",
+            src: "/ohif/logo-app/vismed-logo.png",
+            className: "h-8",
+          }),
+          React.createElement(
+            "span",
+            { key: "text", className: "text-white text-lg font-bold" },
+            "VISMED"
+          ),
+        ]
+      );
+    },
+  },
 };

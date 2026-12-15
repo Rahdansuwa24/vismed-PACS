@@ -7,7 +7,12 @@ di host untuk gateway.
 
 ## 1. Persiapan Folder & Environment di VM (`~/servers`)
 
-Buat direktori volume terlebih dahulu dengan user non-root (`pacs`, UID/GID `1000:1000`) sebelum menyalakan container agar tidak terjadi `PermissionError`:
+Buat direktori bind mount `ORTHANC_DB_DIR`, `FTP_INCOMING_DIR`, dan
+`WORKLIST_DIR` terlebih dahulu sebagai user non-root (`pacs`, UID/GID
+`1000:1000`) sebelum `docker compose up -d`. Jika path belum ada, Docker dapat
+membuatnya sebagai `root:root` dan menyebabkan `PermissionError`. Untuk
+production, sebaiknya tempatkan data persisten pada disk atau partisi data
+terpisah, misalnya `/mnt/pacs-data/...`:
 
 ```bash
 mkdir -p /home/pacs/pacs-data/orthanc-db /home/pacs/pacs-data/ftp_incoming /home/pacs/pacs-data/worklists
@@ -29,7 +34,12 @@ Lalu isi:
   - `ORTHANC_URL=http://orthanc:8042`
   - `BACKEND_URL=http://backend-vismed:3000` untuk heartbeat dan log ECG (opsional).
 
-Setel `OHIF_VIEWER_URL` ke URL HTTPS OHIF yang bisa dibuka browser.
+Setel `OHIF_VIEWER_URL` ke URL yang bisa dibuka browser PC: misalnya
+`http://<STAGING_VM_IP>/ohif/viewer` di staging atau
+`https://<DOMAIN_RS>/ohif/viewer` setelah HTTPS production siap. Jangan
+gunakan `127.0.0.1` untuk browser PC pengguna. `FRONTEND_PORT` default `80`;
+gunakan `8081` bila port 80 bentrok di development lokal, lalu tambahkan
+`:8081` pada URL browser dan `OHIF_VIEWER_URL`.
 `PACS_URL` dan `ORTHANC_URL` backend memakai `http://orthanc:8042` di
 jaringan Compose. Gateway di host tetap dapat mengakses Orthanc melalui
 `http://127.0.0.1:8042` dan backend melalui callback
@@ -42,60 +52,46 @@ Pada Linux, pastikan gateway menerima koneksi pada antarmuka Docker yang
 dipetakan oleh `host-gateway`. Izinkan port 4000 dari jaringan Compose yang
 memerlukan akses dan batasi akses dari jaringan luar melalui firewall host.
 
-## 2. Konfigurasi Nginx Host (`/etc/nginx/sites-available/default`)
+## 2. Pintu Masuk Nginx Container
 
-Gunakan Nginx host sebagai pintu masuk HTTPS. Teruskan SPA dan prefix API
-aplikasi ke frontend di `127.0.0.1:8081` (sesuaikan dengan `FRONTEND_PORT`).
-Pertahankan route OHIF dan DICOMweb yang sudah ada.
+Nginx dalam container `frontend` menjadi pintu masuk HTTP pada port host `80`.
+Ia menyajikan SPA pada `/`, mem-proxy `/ohif/` ke Nginx dalam container `ohif`
+di `ohif:8080`, dan mem-proxy `/dicom-web/` langsung ke `orthanc:8042`.
+Nginx OHIF tetap menyajikan aset statis OHIF. Rute `/pacs`, `/mwl`, `/ai`,
+dan `/simulate` menuju `backend-vismed:3000`; `/api` dan `/dicom-mcp` menuju
+gateway host di `host.docker.internal:4000`. Prefix DICOMweb dipertahankan.
+Orthanc HTTP (`127.0.0.1:8042`), OHIF (`127.0.0.1:8080`), dan backend
+(`127.0.0.1:3000`) tetap terikat loopback host; Orthanc Admin UI diakses
+melalui SSH tunnel bila diperlukan. Port DICOM `4242` tetap dipublikasikan.
 
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:8081;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    client_max_body_size 512m;
-    proxy_read_timeout 720s;
-    proxy_send_timeout 300s;
-    proxy_request_buffering off;
-    proxy_buffering off;
-}
-
-location = /ohif {
-    return 301 /ohif/;
-}
-
-location /ohif/ {
-    proxy_pass http://127.0.0.1:8080/ohif/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-}
-
-location /dicom-web/ {
-    proxy_pass http://127.0.0.1:8042/dicom-web/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    client_max_body_size 512m;
-    # Jika Orthanc mengaktifkan basic auth dan OHIF tidak mengirim header login sendiri,
-    # teruskan Authorization atau sesuaikan kebijakan akses Nginx sesuai standar keamanan RS.
-}
-```
+Akses browser PC tanpa SSH tunnel memerlukan rute jaringan ke VM dan port
+`80/tcp` yang diizinkan firewall VM serta firewall jaringan. Untuk HTTPS
+production nantinya, tambahkan pemetaan `443:443` pada `frontend`, mount
+sertifikat TLS ke container, konfigurasi blok server `listen 443 ssl` dalam
+`apps/frontend/nginx.conf`, dan tentukan apakah HTTP dialihkan ke HTTPS.
+URL `https://<DOMAIN_RS>` digunakan setelah langkah tersebut selesai.
 
 ## 3. Migrasi dan Verifikasi
 
-Pada stack yang sudah berjalan, jalankan build terlebih dahulu. Hentikan
-proses backend lama di port 3000 saat siap beralih, lalu arahkan route API
-Nginx host yang lama ke frontend container agar tidak mengambil alih route baru.
+Pada stack yang sudah berjalan, perbarui checkout dan setel `FRONTEND_PORT=80`
+serta `OHIF_VIEWER_URL` ke alamat browser PC di root `.env`. Siapkan image
+frontend sebelum melepas port 80 dari Nginx host. Jalankan cutover berikut di
+VM pada jendela pemeliharaan; mulai dari root repository:
 
 ```bash
-docker compose config --quiet
-docker compose build backend-vismed frontend
-docker compose up -d backend-vismed frontend
+docker compose build frontend
+sudo systemctl disable --now nginx
+docker compose up -d frontend
 docker compose ps
 ```
+
+`depends_on` akan menyalakan `backend-vismed`, `ohif`, dan dependensi mereka
+bila belum aktif. Pastikan port 80 VM diizinkan firewall, lalu dari browser PC
+tanpa SSH tunnel buka `http://<STAGING_VM_IP>/` dan
+`http://<STAGING_VM_IP>/ohif/`. Periksa juga akses DICOMweb melalui aplikasi.
+Jika `.env` masih menetapkan `FRONTEND_PORT=8081`, ubah menjadi `80` sebelum
+cutover. Menghentikan Nginx host dan memulai frontend dapat menimbulkan jeda
+singkat layanan.
 
 Untuk instalasi baru, siapkan volume Orthanc dan folder FTP, hentikan
 Orthanc standalone bila memakai port 8042/4242 pada VM yang sama, kemudian
@@ -108,7 +104,9 @@ multipart. Nginx mengizinkan total request 512 MiB, termasuk overhead
 multipart untuk batas berkas video 500 MiB. Log ECG tersimpan di volume
 `backend-ecg-logs`. Upload video dan chat memakai ruang sementara di
 container backend. Gateway membutuhkan ruang sementara di host untuk
-berkas video, hasil konversi, dan DICOM.
+berkas video, hasil konversi, dan DICOM. Jika Orthanc mengaktifkan Basic Auth,
+uji bahwa browser OHIF dapat mengakses `/dicom-web/` dengan autentikasi yang
+berlaku.
 
 Untuk memvalidasi Compose tanpa membuka konfigurasi aktif, gunakan
 `docker compose --env-file <file-sintetis> config --no-env-resolution --quiet`
