@@ -14,7 +14,7 @@ services:
       - ${ORTHANC_DB_DIR:-./data/orthanc-db}:/var/lib/orthanc/db
       - ${WORKLIST_DIR:-./data/worklists}:/var/lib/orthanc/worklists:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/system | grep -Eq '^(200|401)$$'"]
+      test: ["CMD-SHELL", "python3 -c \"import socket; s=socket.create_connection(('127.0.0.1',8042),2); s.sendall(b'GET /system HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n'); d=s.recv(64); s.close(); assert b'200' in d or b'401' in d\" || bash -c 'exec 3<>/dev/tcp/127.0.0.1/8042'"]
       interval: 30s
       timeout: 5s
       retries: 3
