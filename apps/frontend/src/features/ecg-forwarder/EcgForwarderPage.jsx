@@ -142,7 +142,7 @@ export default function EcgForwarderPage() {
       {/* HEADER */}
       <header className="ecgF_header">
         <div className="ecgF_headerLeft">
-          <button className="ecgF_backBtn" onClick={() => navigate("/dashboard")}>
+          <button className="ecgF_backBtn" onClick={() => navigate("/vismed")}>
             <ArrowLeft size={20} />
           </button>
           <img src={logo} className="ecgF_logo" alt="Logo" />

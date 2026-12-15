@@ -32,7 +32,7 @@ export default function LandingHeader() {
         </div>
 
         <div className="lp-header-actions">
-          <Link to="/dashboard" className="lp-pill-cta">
+          <Link to="/vismed" className="lp-pill-cta">
             <span>Buka VisMed</span>
             <span className="lp-pill-arrow" aria-hidden="true">
               <ArrowRight size={15} strokeWidth={2.2} />

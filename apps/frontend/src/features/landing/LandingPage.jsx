@@ -60,6 +60,18 @@ export default function LandingPage() {
               );
 
               if (gateway.interactive && gateway.path) {
+                if (gateway.external) {
+                  return (
+                    <a
+                      key={gateway.id}
+                      href={gateway.path}
+                      className="lp-dock-card lp-dock-primary"
+                    >
+                      {cardBody}
+                    </a>
+                  );
+                }
+
                 return (
                   <Link
                     key={gateway.id}

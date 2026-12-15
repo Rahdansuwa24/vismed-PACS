@@ -32,7 +32,8 @@ function App() {
           <Route path="/convert-endos" element={<ConvertEndosPage />} />
           <Route path="/post-pacs" element={<Navigate to="/convert-endos" replace />} />
           <Route path="/chat-ai" element={<ChatPage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/vismed" element={<DashboardPage />} />
+          <Route path="/dashboard" element={<Navigate to="/vismed" replace />} />
           <Route path="/modality" element={<ModalityPage />} />
           <Route path="/worklist-simulator" element={<SimulatePage />} />
           <Route path="/dicom-worklist" element={<DicomWorklistPage />} />
