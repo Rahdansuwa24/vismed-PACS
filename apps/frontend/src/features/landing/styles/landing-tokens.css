@@ -1,0 +1,75 @@
+/* ==========================================================================
+   VisMed (Visual Medical) Editorial Landing — 3-Layer Design Token Architecture
+   Sampled directly from apps/frontend/public/vismed-logo.png
+   Layer 1: Primitive -> Layer 2: Semantic -> Layer 3: Component
+   ========================================================================== */
+
+.lp-root {
+  /* Layer 1: Primitive Palette */
+  --primitive-teal-50: #f8fdfc;
+  --primitive-teal-100: #e3f5f3;
+  --primitive-teal-200: #cfeae6;
+  --primitive-teal-300: #96e7e0;
+  --primitive-teal-400: #53c4b9;
+  --primitive-teal-500: #1ea396;
+  --primitive-teal-700: #0e635a;
+  --primitive-teal-800: #115851;
+  --primitive-teal-900: #0b4640;
+  --primitive-teal-950: #072e2a;
+  --primitive-slate-teal-700: #25534e;
+  --primitive-slate-teal-600: #3d6c66;
+  --primitive-white: #ffffff;
+  --primitive-amber-800: #7a4604;
+  --primitive-amber-100: #fef3c7;
+
+  /* Layer 1: Spacing, Radii, Motion */
+  --lp-space-2: 0.5rem;
+  --lp-space-3: 0.75rem;
+  --lp-space-4: 1rem;
+  --lp-space-5: 1.25rem;
+  --lp-space-6: 1.5rem;
+  --lp-space-8: 2rem;
+
+  --lp-radius-md: 18px;
+  --lp-radius-lg: 24px;
+  --lp-radius-pill: 999px;
+  --lp-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Layer 2: Semantic Tokens */
+  --lp-bg-frame: var(--primitive-teal-200);
+  --lp-bg-canvas: var(--primitive-teal-50);
+  --lp-bg-surface-elevated: var(--primitive-white);
+  --lp-bg-surface-muted: var(--primitive-teal-100);
+  --lp-bg-surface-brand: var(--primitive-teal-900);
+
+  --lp-ink-primary: var(--primitive-teal-950);
+  --lp-ink-secondary: var(--primitive-slate-teal-700);
+  --lp-ink-muted: var(--primitive-slate-teal-600);
+  --lp-ink-on-dark: var(--primitive-teal-50);
+  --lp-ink-on-dark-muted: var(--primitive-teal-300);
+
+  --lp-border-hairline: rgba(11, 70, 64, 0.14);
+  --lp-border-strong: rgba(11, 70, 64, 0.28);
+
+  --lp-status-neutral-bg: var(--primitive-teal-100);
+  --lp-status-neutral-fg: var(--primitive-teal-700);
+  --lp-status-local-bg: var(--primitive-amber-100);
+  --lp-status-local-fg: var(--primitive-amber-800);
+
+  --lp-font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --lp-font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+
+  /* Layer 3: Component Tokens */
+  --lp-pill-bg: var(--primitive-teal-900);
+  --lp-pill-bg-hover: var(--primitive-teal-700);
+  --lp-pill-fg: var(--primitive-white);
+  --lp-pill-arrow-bg: var(--primitive-white);
+  --lp-pill-arrow-fg: var(--primitive-teal-950);
+
+  --lp-card-shadow: 0 18px 40px -22px rgba(7, 46, 42, 0.2);
+  --lp-card-shadow-hover: 0 24px 48px -20px rgba(7, 46, 42, 0.3);
+
+  --lp-focus-ring: 0 0 0 3px rgba(30, 163, 150, 0.36);
+  --lp-selection-bg: var(--primitive-teal-900);
+  --lp-selection-fg: var(--primitive-teal-50);
+}

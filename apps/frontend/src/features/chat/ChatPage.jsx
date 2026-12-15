@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
@@ -40,6 +40,13 @@ export default function ChatPage() {
     const [loading, setLoading] = useState(false);
     const [selectedDomain, setSelectedDomain] = useState("");
     const { theme } = useTheme();
+    const [aiStatus, setAiStatus] = useState({
+        status: "checking",
+        model: "",
+        modelReady: false,
+        checkedAt: null,
+        error: null,
+    });
 
     // State untuk history sidebar
     const [chats, setChats] = useState(() => {
@@ -212,6 +219,7 @@ export default function ChatPage() {
 
         } catch (err) {
             console.error("AI ERROR:", err);
+            checkAiStatus();
             const aiMsg = {
                 role: "ai",
                 text:
@@ -330,6 +338,7 @@ export default function ChatPage() {
                 return updated;
             });
         } catch (err) {
+            checkAiStatus();
             const aiMsg = {
                 role: "ai",
                 text: err.response?.data?.error || "Layanan AI sedang tidak tersedia.",
@@ -387,6 +396,65 @@ export default function ChatPage() {
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [messages, loading]);
+
+    const checkAiStatus = useCallback(async (signal) => {
+        try {
+            const response = await axios.get("/ai/status", {
+                signal,
+                timeout: 5000,
+            });
+            const data = response.data || {};
+            setAiStatus({
+                status: data.status === "active" ? "active" : "offline",
+                model: data.model || "",
+                modelReady: Boolean(data.modelReady),
+                checkedAt: data.checkedAt || new Date().toISOString(),
+                error: data.error || null,
+            });
+        } catch (err) {
+            if (err.code === "ERR_CANCELED") return;
+            setAiStatus({
+                status: "offline",
+                model: "",
+                modelReady: false,
+                checkedAt: new Date().toISOString(),
+                error: err.response?.data?.error || err.message || "Backend tidak terjangkau",
+            });
+        }
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        const controller = new AbortController();
+
+        const refreshStatus = () => {
+            if (!active) return;
+            checkAiStatus(controller.signal);
+        };
+
+        refreshStatus();
+
+        const timer = setInterval(() => {
+            if (!document.hidden) {
+                refreshStatus();
+            }
+        }, 5000);
+
+        const handleVisibilityChange = () => {
+            if (!document.hidden) {
+                refreshStatus();
+            }
+        };
+
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+
+        return () => {
+            active = false;
+            controller.abort();
+            clearInterval(timer);
+            document.removeEventListener("visibilitychange", handleVisibilityChange);
+        };
+    }, [checkAiStatus]);
 
     useEffect(() => {
         const handleClickOutside = (e) => {
@@ -490,7 +558,28 @@ export default function ChatPage() {
                         <img src={logo} className="chatx-logo-img" alt="logo" />
                         <span className="chatx-logo-text">VisMed Ai</span>
                     </div>
-                    <div className="chatx-status">● Online</div>
+                    <button
+                        type="button"
+                        className={`chatx-status ${aiStatus.status}`}
+                        onClick={() => checkAiStatus()}
+                        title={
+                            aiStatus.status === "active"
+                                ? `AI Online · Model: ${aiStatus.model || "MedGemma"}${aiStatus.checkedAt ? ` · Dicek ${new Date(aiStatus.checkedAt).toLocaleTimeString("id-ID")}` : ""} (Klik untuk cek ulang)`
+                                : aiStatus.status === "checking"
+                                    ? "Memeriksa koneksi layanan AI..."
+                                    : `AI Offline${aiStatus.error ? ` · ${aiStatus.error}` : ""} (Klik untuk cek ulang)`
+                        }
+                        aria-live="polite"
+                    >
+                        <span className="chatx-status-pulse" aria-hidden="true"></span>
+                        <span>
+                            {aiStatus.status === "active"
+                                ? "Online"
+                                : aiStatus.status === "checking"
+                                    ? "Checking..."
+                                    : "Offline"}
+                        </span>
+                    </button>
                 </header>
 
                 {/* CONTENT */}

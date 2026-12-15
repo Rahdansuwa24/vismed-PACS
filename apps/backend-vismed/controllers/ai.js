@@ -2699,6 +2699,38 @@ async function handleChatbot(req, res) {
   }
 }
 
+async function getStatus(req, res) {
+  try {
+    const response = await ollamaInstance.get("/tags", { timeout: 4000 });
+    const models = Array.isArray(response.data?.models) ? response.data.models : [];
+    const targetModel = OLLAMA_MODEL.toLowerCase();
+    const targetBase = targetModel.split(":")[0];
+    const modelReady = models.some((m) => {
+      const name = String(m?.name || "").toLowerCase();
+      return name === targetModel || name.split(":")[0] === targetBase;
+    });
+
+    return res.json({
+      status: "active",
+      service: "ollama",
+      model: OLLAMA_MODEL,
+      modelReady,
+      availableModels: models.length,
+      checkedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    return res.json({
+      status: "offline",
+      service: "ollama",
+      model: OLLAMA_MODEL,
+      modelReady: false,
+      availableModels: 0,
+      error: getErrorMessage(err),
+      checkedAt: new Date().toISOString(),
+    });
+  }
+}
+
 async function getModels(req, res) {
   try {
     const response = await ollamaInstance.get("/tags");
@@ -2717,4 +2749,5 @@ module.exports = {
   handleChatbot,
   handleDicomAnalysisCallback,
   getModels,
+  getStatus,
 };

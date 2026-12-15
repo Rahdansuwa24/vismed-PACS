@@ -8,5 +8,6 @@ router.get("/chatbot", aiController.handleChatbot);
 router.post("/chatbot", upload.array("files"), aiController.handleChatbot);
 router.post("/dicom-analysis", aiController.handleDicomAnalysisCallback);
 router.get("/models", aiController.getModels);
+router.get("/status", aiController.getStatus);
 
 module.exports = router;
