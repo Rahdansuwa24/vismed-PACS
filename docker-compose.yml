@@ -13,6 +13,12 @@ services:
       - ./infra/docker/orthanc/orthanc.json:/etc/orthanc/orthanc.json:ro
       - ${ORTHANC_DB_DIR:-./data/orthanc-db}:/var/lib/orthanc/db
       - ${WORKLIST_DIR:-./data/worklists}:/var/lib/orthanc/worklists:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8042/system | grep -Eq '^(200|401)$$'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   ohif:
     image: nginx:alpine
@@ -26,6 +32,12 @@ services:
       - ${OHIF_BUILD_DIR:-/var/www/html/ohif}:/usr/share/nginx/html/ohif:ro
       - ./infra/docker/ohif/app-config.js:/usr/share/nginx/html/ohif/app-config.js:ro
       - ./infra/docker/ohif/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/ohif/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   ecg-forwarder:
     build:
@@ -42,6 +54,12 @@ services:
       - "60000-60010:60000-60010"
     volumes:
       - ${FTP_INCOMING_DIR:-./data/ftp_incoming}:/data/edan_incoming
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os, socket; s=socket.create_connection(('127.0.0.1', int(os.getenv('FTP_PORT', '2121'))), 2); s.close()\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   backend-vismed:
     build: ./apps/backend-vismed
@@ -68,6 +86,12 @@ services:
       ECG_LOG_FILE_PATH: /app/tmp/ecg/ecg-logs.json
     volumes:
       - backend-ecg-logs:/app/tmp/ecg
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/pacs/ecg-status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   frontend:
     build: ./apps/frontend
@@ -78,6 +102,12 @@ services:
     ports:
       - "${FRONTEND_PORT:-80}:80"
     extra_hosts: ["host.docker.internal:host-gateway"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   backend-ecg-logs:
