@@ -8,7 +8,19 @@ window.config = {
     "@ohif/extension-dicom-pdf",
   ],
   modes: ["@ohif/mode-basic"],
-  customizationService: {},
+  customizationService: {
+    global: [
+      '@ohif/extension-default.customizationModule.theme',
+      '@ohif/extension-default.customizationModule.vismedAIChat',
+    ],
+    mode: {
+      '*': {
+        rightPanels: {
+          $unshift: ['@ohif/extension-default.panelModule.vismedAIChat'],
+        },
+      },
+    },
+  },
   showWarningMessageForCrossOrigin: true,
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
