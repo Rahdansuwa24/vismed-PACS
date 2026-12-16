@@ -71,6 +71,8 @@ test("MWL create/read roundtrip keeps radiologist and room and cleans temp files
       runCommand: (command, args) => {
         assert.equal(command, "mock-dump2dcm");
         assert.equal(args[0], "-g");
+        assert.equal(path.dirname(args[2]), worklistDir);
+        assert.equal(path.extname(args[2]), ".tmp");
         const content = fs.readFileSync(args[1], "utf8");
         assert.match(content, /\(0040,0006\) PN \[DR\^SYNTH\]/);
         assert.match(content, /\(0040,0010\) LO \[SYNTH ROOM\]/);

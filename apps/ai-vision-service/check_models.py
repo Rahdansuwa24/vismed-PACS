@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-MODELS_DIR = Path(os.getenv("VISION_MODEL_DIR", BASE_DIR.parents[1] / "models"))
+MODELS_DIR = Path(os.getenv("VISION_MODEL_DIR", BASE_DIR.parent.parent / "models"))
 
 for model_path in sorted(MODELS_DIR.glob("**/model.onnx")):
     try:

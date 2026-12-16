@@ -1,9 +1,9 @@
 # VisMed PACS dengan Docker Compose
 
-Compose menjalankan `orthanc`, `ohif`, `ecg-forwarder`, `backend-vismed`,
-dan `frontend`. DICOM gateway tetap berjalan di host VM pada port 4000 dan AI
-Vision pada port 5000. Pertahankan FFmpeg, DCMTK, Python, dan `WORKLIST_DIR`
-di host untuk gateway.
+Compose menjalankan 7 container, yaitu `orthanc`, `ohif`, `ecg-forwarder`,
+`backend-vismed`, `frontend`, `dicom-gateway` dan `ai-vision-service`.
+Gateway menjalankan MCP lewat stdio secara offline. Build memerlukan akses
+ke GitHub, registry image dan repositori paket.
 
 ## 1. Persiapan Folder & Environment di VM (`~/servers`)
 
@@ -41,16 +41,23 @@ gunakan `127.0.0.1` untuk browser PC pengguna. `FRONTEND_PORT` default `80`;
 gunakan `8081` bila port 80 bentrok di development lokal, lalu tambahkan
 `:8081` pada URL browser dan `OHIF_VIEWER_URL`.
 `PACS_URL` dan `ORTHANC_URL` backend memakai `http://orthanc:8042` di
-jaringan Compose. Gateway di host tetap dapat mengakses Orthanc melalui
-`http://127.0.0.1:8042` dan backend melalui callback
-`http://127.0.0.1:3000/ai/dicom-analysis`. Jika gateway host memakai
-`AI_CHATBOT_URL` sebagai callback cadangan, pastikan alamatnya tetap dapat
-dijangkau dari host.
+jaringan Compose. Frontend dan backend memanggil `dicom-gateway:4000`.
+Gateway menghubungi `backend-vismed:3000` untuk callback dan
+`ai-vision-service:5000` untuk Vision. Override `VISION_SERVICE_URL` atau
+`OLLAMA_HOST` hanya bila memakai server lain. Healthcheck berjalan mandiri.
 
-Frontend dan backend mengakses gateway melalui `host.docker.internal:4000`.
-Pada Linux, pastikan gateway menerima koneksi pada antarmuka Docker yang
-dipetakan oleh `host-gateway`. Izinkan port 4000 dari jaringan Compose yang
-memerlukan akses dan batasi akses dari jaringan luar melalui firewall host.
+Siapkan `VISION_MODEL_DIR` (default `./models`) berisi `<domain>/model.onnx`
+dan berkas pendamping yang dapat dibaca UID 1000. Mount `/app/models`
+bersifat read-only. Gateway menulis ke `WORKLIST_DIR` sebagai UID 1000,
+Orthanc membacanya read-only. Port 4000 dan 5000 terikat loopback host.
+
+Pada staging 3,8 GiB gunakan `VISION_MAX_LOADED_MODELS=2` dan
+`VISION_PRELOAD_MODELS=false`. `configured` menunjukkan berkas tersedia,
+`loaded` menunjukkan sesi dalam cache. Setelah mengganti model, panggil
+`curl -fsS -X POST http://127.0.0.1:5000/reload-models`. Preload `true`
+memuat sesuai batas. Pada VM besar gunakan 9 atau 0 (tanpa batas).
+Request yang masih berjalan memegang sesi sampai selesai sehingga pemakaian
+RAM sementara bisa melampaui kapasitas cache.
 
 ## 2. Pintu Masuk Nginx Container
 
@@ -59,7 +66,7 @@ Ia menyajikan SPA pada `/`, mem-proxy `/ohif/` ke Nginx dalam container `ohif`
 di `ohif:8080`, dan mem-proxy `/dicom-web/` langsung ke `orthanc:8042`.
 Nginx OHIF tetap menyajikan aset statis OHIF. Rute `/pacs`, `/mwl`, `/ai`,
 dan `/simulate` menuju `backend-vismed:3000`; `/api` dan `/dicom-mcp` menuju
-gateway host di `host.docker.internal:4000`. Prefix DICOMweb dipertahankan.
+`dicom-gateway:4000`. Prefix DICOMweb dipertahankan.
 Orthanc HTTP (`127.0.0.1:8042`), OHIF (`127.0.0.1:8080`), dan backend
 (`127.0.0.1:3000`) tetap terikat loopback host; Orthanc Admin UI diakses
 melalui SSH tunnel bila diperlukan. Port DICOM `4242` tetap dipublikasikan.
@@ -75,13 +82,19 @@ URL `https://<DOMAIN_RS>` digunakan setelah langkah tersebut selesai.
 
 Pada stack yang sudah berjalan, perbarui checkout dan setel `FRONTEND_PORT=80`
 serta `OHIF_VIEWER_URL` ke alamat browser PC di root `.env`. Siapkan image
-frontend sebelum melepas port 80 dari Nginx host. Jalankan cutover berikut di
+sebelum menghentikan proses lama. Jalankan cutover berikut di
 VM pada jendela pemeliharaan; mulai dari root repository:
 
 ```bash
-docker compose build frontend
+docker compose build
+# Jalankan hanya untuk unit host lama yang terpasang.
+sudo systemctl disable --now dicom-gateway.service
+sudo systemctl disable --now onnx-vision.service
 sudo systemctl disable --now nginx
-docker compose up -d frontend
+# Untuk supervisor lain, hentikan proses dan matikan autostart di sana.
+ss -ltn '( sport = :4000 or sport = :5000 or sport = :80 )'
+# Setelah port bebas pada migrasi awal, mulai seluruh stack.
+docker compose up -d
 docker compose ps
 ```
 
@@ -99,11 +112,11 @@ jalankan `docker compose up -d --build`.
 
 Di staging, pastikan refresh pada `/convert-endos` memuat SPA. Gunakan data
 sintetis untuk memeriksa `/pacs/ecg-status` (backend),
-`/api/decode-dicom/health` (gateway host), callback AI, dan upload
+`/api/decode-dicom/health` (gateway), `http://127.0.0.1:5000/health`, dan upload
 multipart. Nginx mengizinkan total request 512 MiB, termasuk overhead
 multipart untuk batas berkas video 500 MiB. Log ECG tersimpan di volume
 `backend-ecg-logs`. Upload video dan chat memakai ruang sementara di
-container backend. Gateway membutuhkan ruang sementara di host untuk
+container backend. Gateway membutuhkan ruang sementara di container untuk
 berkas video, hasil konversi, dan DICOM. Jika Orthanc mengaktifkan Basic Auth,
 uji bahwa browser OHIF dapat mengakses `/dicom-web/` dengan autentikasi yang
 berlaku.
@@ -119,20 +132,24 @@ validasi.
 `infra/docker/orthanc/orthanc.json` sudah mengaktifkan `Worklists` (MWL `C-FIND`),
 `DicomAet: "VISMED_ORTHANC"`, dan `DicomModalitiesInDatabase: true`.
 
-- **Untuk pendaftaran deklaratif**, tambahkan alat ke `"DicomModalities"` di `orthanc.json`:
-  ```json
-  "DicomModalities": {
-    "CT_MSCT_01": {
-      "AET": "CT_AET",
-      "Host": "192.168.10.21",
-      "Port": 104,
-      "AllowEcho": true,
-      "AllowFindWorklist": true,
-      "AllowStore": true,
-      "AllowMove": true
-    }
-  }
-  ```
+Dengan registry database, Orthanc mengabaikan daftar statis `DicomModalities`.
+Saat startup, `mcp.lua` mengatur entri khusus `MCPSCU` lewat REST internal.
+Entri ini mengizinkan C-ECHO, C-FIND dan C-GET. Gunakan REST `/modalities`
+untuk alat lain. Jika mengubah `DICOM_MCP_CALLING_AET`, sesuaikan AET di
+skrip dan mulai ulang Orthanc. Batasi akses port 4242 di firewall ke jaringan
+alat tepercaya karena AET saja tidak membuktikan asal koneksi.
+[Referensi konfigurasi Orthanc](https://orthanc.uclouvain.be/hg/orthanc/file/default/OrthancServer/Resources/Configuration.json)
+
 - **Untuk penguncian Production** setelah seluruh alat terdaftar, ubah
   `"DicomCheckCalledAet": true`, `"DicomAlwaysAllowStore": false`, dan
   `"DicomAlwaysAllowFindWorklist": false`, lalu `docker compose restart orthanc`.
+
+## 5. Verifikasi sintetis di VM Linux
+
+Dari root repo, jalankan `bash infra/docker/verify-synthetic.sh` sebagai UID
+1000 dengan Docker Compose v2 yang mendukung `--no-env-resolution` dan
+`--wait`, Python 3, serta OpenSSL. Skrip memvalidasi tujuh layanan, lalu
+membangun kedua image dan menjalankan Orthanc, gateway, dan Vision di
+proyek sementara tanpa port host. Ia memeriksa tool, health, MWL, video
+sintetis dan C-FIND. Direktori sementara berisi data sintetis dapat
+dihapus setelah pengujian. Gunakan VM uji dengan akses build ke internet.

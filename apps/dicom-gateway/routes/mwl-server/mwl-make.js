@@ -1,5 +1,6 @@
 const express = require("express");
 const fs = require("fs");
+const { randomUUID } = require("node:crypto");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -78,7 +79,7 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
       fs.mkdirSync(tempRoot, { recursive: true });
       tempDirectory = fs.mkdtempSync(path.join(tempRoot, "vismed-mwl-"));
       const txtPath = path.join(tempDirectory, `${fileName}.txt`);
-      temporaryWorklistPath = path.join(tempDirectory, `${fileName}.wl`);
+      temporaryWorklistPath = path.join(worklistDir, randomUUID() + ".tmp");
       const outputWorklistPath = path.join(worklistDir, `${fileName}.wl`);
       const patientName = formatName(data.patientName);
       const radiologist = formatName(data.radiologist || "DOC^TEST");
@@ -126,6 +127,7 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
       }
 
       fs.renameSync(temporaryWorklistPath, outputWorklistPath);
+      temporaryWorklistPath = null;
       return res.json({ status: "OK", file: outputWorklistPath });
     } catch (error) {
       console.error("MWL creation failed:", error.message);
@@ -134,6 +136,13 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
         detail: error.message,
       });
     } finally {
+      if (temporaryWorklistPath) {
+        try {
+          fs.rmSync(temporaryWorklistPath, { force: true });
+        } catch (error) {
+          console.error("Unable to remove incomplete MWL:", error.message);
+        }
+      }
       if (tempDirectory) {
         try {
           fs.rmSync(tempDirectory, { recursive: true, force: true });

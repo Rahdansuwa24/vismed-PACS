@@ -1,6 +1,9 @@
+import gc
 import io
 import json
 import os
+import threading
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -31,10 +34,16 @@ ALLOWED_DOMAINS = {
 
 class ModelRegistry:
     def __init__(self):
+        self.limit = int(os.getenv("VISION_MAX_LOADED_MODELS", "2"))
+        if self.limit < 0:
+            raise ValueError("VISION_MAX_LOADED_MODELS must be non-negative")
+        self.preload = os.getenv("VISION_PRELOAD_MODELS", "false").strip().lower() == "true"
+        self.lock = threading.Lock()
         self.models = {}
+        self.loaded = OrderedDict()
 
     def load(self):
-        self.models = {}
+        models = {}
         for config_path in sorted(CONFIG_DIR.glob("*.json")):
             config = json.loads(config_path.read_text(encoding="utf-8"))
             domain = config["domain"]
@@ -47,32 +56,66 @@ class ModelRegistry:
                 "session": None,
                 "error": None,
             }
-            if entry["configured"]:
-                try:
-                    options = ort.SessionOptions()
-                    options.intra_op_num_threads = 1
-                    options.inter_op_num_threads = 1
-                    entry["session"] = ort.InferenceSession(
-                        str(model_path),
-                        sess_options=options,
-                        providers=["CPUExecutionProvider"],
-                    )
-                except Exception as exc:
-                    entry["error"] = str(exc)
-            self.models[domain] = entry
+            models[domain] = entry
+
+        with self.lock:
+            self.models = models
+            self.loaded.clear()
+            if self.preload:
+                for domain in models:
+                    if self.limit and len(self.loaded) >= self.limit:
+                        break
+                    self._load_session(domain)
+
+    def _load_session(self, domain):
+        entry = self.models[domain]
+        if not entry["configured"]:
+            return
+        if entry["session"] is not None:
+            self.loaded.move_to_end(domain)
+            return
+
+        # Free cache space before allocating the new session on small VMs.
+        if self.limit and len(self.loaded) >= self.limit:
+            oldest, _ = self.loaded.popitem(last=False)
+            self.models[oldest]["session"] = None
+            gc.collect()
+
+        try:
+            options = ort.SessionOptions()
+            options.intra_op_num_threads = 1
+            options.inter_op_num_threads = 1
+            entry["session"] = ort.InferenceSession(
+                entry["modelPath"], sess_options=options, providers=["CPUExecutionProvider"]
+            )
+        except Exception as exc:
+            entry["error"] = str(exc)
+            return
+        entry["error"] = None
+        self.loaded[domain] = None
+
+    def acquire(self, domain):
+        with self.lock:
+            if domain not in self.models:
+                return None
+            self._load_session(domain)
+            # Retain this request's session across awaits, eviction and reload.
+            return self.models[domain].copy()
+
+    @staticmethod
+    def status(entry):
+        return {
+            "domain": entry["domain"],
+            "task": entry["config"].get("task"),
+            "configured": entry["configured"],
+            "loaded": entry["session"] is not None,
+            "modelPath": entry["modelPath"],
+            "error": entry["error"],
+        }
 
     def public_status(self):
-        return [
-            {
-                "domain": domain,
-                "task": entry["config"].get("task"),
-                "configured": entry["configured"],
-                "loaded": entry["session"] is not None,
-                "modelPath": entry["modelPath"],
-                "error": entry["error"],
-            }
-            for domain, entry in sorted(self.models.items())
-        ]
+        with self.lock:
+            return [self.status(self.models[key]) for key in sorted(self.models)]
 
 
 registry = ModelRegistry()
@@ -595,8 +638,8 @@ async def analyze(
         except Exception as e:
             print(f"[VERIFY_CT_ERR] Pre-read failed: {e}", flush=True)
 
-    entry = registry.models.get(domain)
-    if not entry or not entry["configured"] or not entry["session"]:
+    entry = registry.acquire(domain)
+    if not entry or not entry["configured"] or entry["session"] is None:
         return {
             "status": "model_not_configured",
             "domain": domain,
@@ -604,7 +647,7 @@ async def analyze(
             "analyzedFiles": [],
             "metadata": parsed_metadata,
             "warning": f"No loaded ONNX model is configured for domain '{domain}'",
-            "model": entry and registry.public_status()[list(sorted(registry.models)).index(domain)],
+            "model": entry and registry.status(entry),
         }
 
     results = []
