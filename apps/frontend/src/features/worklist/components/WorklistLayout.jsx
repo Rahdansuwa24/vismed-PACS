@@ -91,7 +91,7 @@ const WorklistLayout = ({
             className={`genesysris-menu-item ${activeMenu === "home" ? "active" : ""}`}
             onClick={() => {
               setActiveMenu("home");
-              navigate("/");
+              navigate("/vismed");
             }}
           >
             <FaHome />

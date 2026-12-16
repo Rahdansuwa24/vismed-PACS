@@ -281,7 +281,7 @@ export default function ConvertEndosPage() {
     if (window.history.length > 1) {
       navigate(-1);
     } else {
-      navigate("/");
+      navigate("/vismed");
     }
   };
 

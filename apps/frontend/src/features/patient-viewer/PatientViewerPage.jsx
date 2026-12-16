@@ -124,7 +124,7 @@ function PatientViewerPage() {
         if (window.history.length > 1) {
             navigate(-1)
         } else {
-            navigate('/')
+            navigate('/vismed')
         }
     }
 
@@ -137,7 +137,7 @@ function PatientViewerPage() {
                     handlePatientAccess={handlePatientAccess}
                     isLoading={isLoading}
                     error={error}
-                    onBack={() => navigate('/')}
+                    onBack={() => navigate('/vismed')}
                 />
             )}
 

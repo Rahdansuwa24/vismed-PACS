@@ -62,7 +62,7 @@ export default function SimulatePage() {
 
   return (
     <div className="sim-page">
-      <SimulateHeader onBack={() => navigate("/")} />
+      <SimulateHeader onBack={() => navigate("/vismed")} />
 
       <main className="sim-content">
         <SimulateForm

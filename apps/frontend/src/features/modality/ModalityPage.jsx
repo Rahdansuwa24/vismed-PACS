@@ -61,7 +61,7 @@ export default function ModalityPage() {
                     if (window.history.length > 1) {
                         navigate(-1);
                     } else {
-                        navigate("/");
+                        navigate("/vismed");
                     }
                 }}
             >
