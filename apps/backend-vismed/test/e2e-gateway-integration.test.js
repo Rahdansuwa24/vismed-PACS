@@ -262,10 +262,33 @@ test("E2E Endoskopi: backend -> gateway -> real make_video_dicom.py -> mock Orth
   assert.equal(tags.NumberOfFrames, "60");
 });
 
-test("E2E Worklist & MWL: backend simulate/mwl <-> gateway mwl-make/mwl-read including failure and retry", async (t) => {
+test("E2E Worklist & MWL: legacy routes and the synthetic managed order lifecycle", async (t) => {
+  const { createWorklistLifecycle } = require("../services/worklistLifecycle");
+  const { createWorklistStore } = require("../services/worklistStore");
+  const { createMwlInGateway, deleteMwlInGateway, runMwlHousekeeping } = require("../services/gatewayClient");
+  const { createStudyStableRouter } = require("../routes/studyStable");
+  const { createStudyStableEvents } = require("../services/studyStableEvents");
   const worklistDir = fs.mkdtempSync(path.join(os.tmpdir(), "vismed-e2e-wl-"));
   const mwlTempDir = fs.mkdtempSync(path.join(os.tmpdir(), "vismed-e2e-wl-tmp-"));
+  const storeDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "vismed-e2e-mwl-store-"));
   let failDump2Dcm = true;
+  let gatewayAvailable = true;
+
+  function readMockDataset(command, args) {
+    const wlContent = fs.readFileSync(args[0], "utf8");
+    const readTag = (tag) => [...wlContent.matchAll(new RegExp(`\\(${tag}\\)\\s+[A-Z]+\\s+\\[([^\\]]*)\\]`, "g"))].at(-1)?.[1];
+    const dataset = Object.fromEntries(
+      ["0010,0020", "0008,0050", "0010,0040", "0010,0030", "0020,000D"].map((tag) =>
+        [tag.replace(",", ""), { Value: [readTag(tag)] }])
+    );
+    dataset["00100010"] = { Value: [{ Alphabetic: readTag("0010,0010") }] };
+    const sps = Object.fromEntries(
+      ["0008,0060", "0040,0001", "0040,0002", "0040,0003", "0040,0006", "0040,0007", "0040,0010"].map((tag) =>
+        [tag.replace(",", ""), { Value: [readTag(tag)] }])
+    );
+    dataset["00400100"] = { Value: [sps] };
+    return { status: 0, stdout: JSON.stringify(dataset) };
+  }
 
   const gatewayApp = express();
   gatewayApp.use(express.json());
@@ -273,12 +296,16 @@ test("E2E Worklist & MWL: backend simulate/mwl <-> gateway mwl-make/mwl-read inc
     "/api",
     createMwlMakeRouter({
       env: { WORKLIST_DIR: worklistDir, MWL_TEMP_DIR: mwlTempDir },
+      readCommand: readMockDataset,
+      now: () => Date.parse("2026-12-16T12:00:00+07:00"),
       runCommand: (command, args) => {
         if (failDump2Dcm) {
           return { status: 1, stdout: "", stderr: "dump2dcm simulated failure" };
         }
         const txtPath = args[args.indexOf("-g") + 1];
         const wlPath = args[args.indexOf("-g") + 2];
+        assert.equal(path.dirname(wlPath), worklistDir);
+        assert.match(path.basename(wlPath), /^[0-9a-f-]{36}\.tmp$/);
         fs.copyFileSync(txtPath, wlPath);
         return { status: 0, stdout: "", stderr: "" };
       },
@@ -288,36 +315,7 @@ test("E2E Worklist & MWL: backend simulate/mwl <-> gateway mwl-make/mwl-read inc
     "/api",
     createMwlReadRouter({
       env: { WORKLIST_DIR: worklistDir },
-      executeFile: async (command, args) => {
-        const wlContent = fs.readFileSync(args[0], "utf8");
-        const readTag = (tag) => {
-          const match = wlContent.match(new RegExp(`\\(${tag}\\)\\s+[A-Z]+\\s+\\[([^\\]]*)\\]`));
-          return match ? match[1] : null;
-        };
-        return {
-          stdout: JSON.stringify({
-            "00100020": { Value: [readTag("0010,0020")] },
-            "00100010": { Value: [{ Alphabetic: readTag("0010,0010") }] },
-            "00080050": { Value: [readTag("0008,0050")] },
-            "00100040": { Value: [readTag("0010,0040")] },
-            "00100030": { Value: [readTag("0010,0030")] },
-            "00400100": {
-              Value: [
-                {
-                  "00080060": { Value: [readTag("0008,0060")] },
-                  "00400001": { Value: [readTag("0040,0001")] },
-                  "00400002": { Value: [readTag("0040,0002")] },
-                  "00400003": { Value: [readTag("0040,0003")] },
-                  "00400006": { Value: [readTag("0040,0006")] },
-                  "00400007": { Value: [readTag("0040,0007")] },
-                  "00400010": { Value: [readTag("0040,0010")] },
-                },
-              ],
-            },
-          }),
-          stderr: "",
-        };
-      },
+      executeFile: readMockDataset,
     })
   );
   const gatewayServer = http.createServer(gatewayApp);
@@ -330,7 +328,45 @@ test("E2E Worklist & MWL: backend simulate/mwl <-> gateway mwl-make/mwl-read inc
   });
   const backendApp = express();
   backendApp.use(express.json());
-  backendApp.use("/mwl", createMwlRouter({ controller: worklistController }));
+  const lifecycle = createWorklistLifecycle({
+    store: createWorklistStore(storeDirectory),
+    publish: (payload) => createMwlInGateway(payload, backendConfig),
+    remove: (accession) => {
+      if (!gatewayAvailable) throw new Error("Synthetic outage");
+      return deleteMwlInGateway(accession, backendConfig);
+    },
+    housekeeping: () => runMwlHousekeeping(backendConfig),
+  });
+  backendApp.use("/mwl", createMwlRouter({
+    controller: worklistController,
+    manager: { lifecycle, echo: async () => { throw new Error("Synthetic echo failure"); } },
+  }));
+  const queued = new Map();
+  const pool = {
+    async query(sql, params) {
+      if (sql.startsWith("INSERT")) {
+        const [study_id, study_uid, accession_number] = params;
+        const key = `${study_id}/${study_uid}`;
+        if (!queued.has(key)) queued.set(key, { study_id, study_uid, accession_number, attempts: 0 });
+        return {};
+      }
+      if (sql.startsWith("WITH")) {
+        const event = [...queued.values()].find((entry) => !entry.outcome && !entry.lease && !entry.deferred);
+        if (!event) return { rows: [] };
+        event.lease = params[0];
+        event.attempts += 1;
+        return { rows: [event] };
+      }
+      const event = [...queued.values()].find((entry) => entry.lease === params[0]);
+      assert.ok(event);
+      delete event.lease;
+      if (sql.includes("SET outcome")) event.outcome = params[1];
+      else event.deferred = true;
+      return {};
+    },
+  };
+  let events = createStudyStableEvents(pool, lifecycle.completeStable);
+  backendApp.use("/pacs/internal", createStudyStableRouter({ events, token: "synthetic-hook-test" }));
   backendApp.use("/simulate", createSimulateRouter({ controller: worklistController }));
   const backendServer = http.createServer(backendApp);
   const backendUrl = await listen(backendServer);
@@ -340,6 +376,7 @@ test("E2E Worklist & MWL: backend simulate/mwl <-> gateway mwl-make/mwl-read inc
     await close(gatewayServer);
     fs.rmSync(worklistDir, { recursive: true, force: true });
     fs.rmSync(mwlTempDir, { recursive: true, force: true });
+    fs.rmSync(storeDirectory, { recursive: true, force: true });
   });
 
   const payload = {
@@ -382,4 +419,111 @@ test("E2E Worklist & MWL: backend simulate/mwl <-> gateway mwl-make/mwl-read inc
   assert.equal(listRes.data[0].radiologist, "dr. Synthetic, Sp.Rad");
   assert.equal(listRes.data[0].room, "Ruangan Endoskopi");
   assert.equal(listRes.data[0].accessionNumber, "SYNTH-WL-ACC-01");
+
+  const api = `${backendUrl}/mwl/manager`;
+  await axios.put(`${api}/mappings/SYNTH-DX`, {
+    modality: "DX", stationAet: "DX_FIRST", room: "DR", procedureDesc: "Synthetic DX",
+  });
+  const { data: pending } = await axios.post(`${api}/orders`, { procedureCode: "SYNTH-DX" });
+  assert.equal(pending.status, "PENDING");
+  assert.ok(pending.orderId);
+  assert.equal(pending.accessionNumber, undefined);
+  assert.equal(pending.modality, "DX");
+  const action = (name, body = {}) => axios.post(`${api}/orders/${pending.orderId}/${name}`, body);
+  await assert.rejects(action("schedule"), { status: 400 });
+  await action("demographics", { patientID: "SYNTH-DX-ID", patientName: "Synthetic DX", birthDate: "2000-01-02" });
+  const { data: scheduled } = await action("schedule", {
+    accessionNumber: "SYNTH-DX-01", scheduleDate: "2027-01-01", scheduleTime: "11:30",
+  });
+  assert.equal(scheduled.status, "SCHEDULED");
+  const file = path.join(worklistDir, "SYNTH-DX-01.wl");
+  const legacyFile = path.join(worklistDir, "mwl-SYNTH-DX-01.wl");
+  const original = fs.readFileSync(file);
+  fs.renameSync(file, legacyFile);
+  failDump2Dcm = true;
+  await assert.rejects(action("reschedule", { aet: "DX_SECOND" }), { status: 500 });
+  assert.deepEqual(fs.readFileSync(legacyFile), original);
+  assert.equal(fs.existsSync(file), false);
+  failDump2Dcm = false;
+  const { data: rescheduled } = await action("reschedule");
+  assert.equal(rescheduled.studyInstanceUid, scheduled.studyInstanceUid);
+  assert.match(scheduled.studyInstanceUid, /^2\.25\.\d+$/);
+  assert.equal(fs.existsSync(legacyFile), false);
+  const { data: rows } = await axios.get(`${backendUrl}/mwl/get-mwl`);
+  const dx = rows.find((row) => row.accessionNumber === "SYNTH-DX-01");
+  assert.equal(dx.modality, "DX");
+  assert.equal(dx.aet, "DX_SECOND");
+  assert.equal(dx.studyInstanceUid, scheduled.studyInstanceUid);
+
+  const compose = fs.readFileSync(path.resolve(__dirname, "../../../docker-compose.yml"), "utf8");
+  assert.match(compose, /MWL_STORE_DIR: \/app\/tmp\/mwl\r?\n[\s\S]*backend-mwl-store:\/app\/tmp\/mwl/);
+  const reopened = await createWorklistStore(storeDirectory).read();
+  assert.equal(reopened.orders[0].orderId, pending.orderId);
+  assert.equal(reopened.orders[0].audit[0].changes.find(({ field }) => field === "birthDate").after, "2000-01-02");
+  assert.equal(reopened.mappings[0].stationAet, "DX_FIRST");
+
+  const { data: cleanup } = await axios.post(`${api}/housekeeping`);
+  assert.deepEqual(cleanup, { removed: 1, failed: 0 });
+  assert.equal(fs.existsSync(file), true);
+  assert.equal((await action("regenerate")).data.studyInstanceUid, scheduled.studyInstanceUid);
+  assert.equal((await action("cancel")).data.status, "CANCELLED");
+  assert.equal((await action("cancel")).data.status, "CANCELLED");
+  assert.deepEqual(fs.readdirSync(worklistDir), []);
+  await assert.rejects(axios.post(`${backendUrl}/simulate/kirim-mwl`, { ...payload, modality: "UNKNOWN" }),
+    { status: 400 });
+  const { data: completionOrder } = await axios.post(`${api}/orders`, {
+    ...payload, accessionNumber: "SYNTH-COMPLETE-1",
+  });
+  const completionUrl = `${api}/orders/${completionOrder.orderId}`;
+  await axios.post(`${completionUrl}/schedule`);
+  assert.equal((await axios.post(`${completionUrl}/complete`)).data.status, "COMPLETED");
+  assert.deepEqual(fs.readdirSync(worklistDir), []);
+  await assert.rejects(axios.post(`${api}/echo`, { target: "SYNTH_MODALITY" }), { status: 502 });
+  assert.equal((await axios.get(api)).data.observations[0].status, "FAILED");
+  const { data: find } = await axios.post(`${api}/find-observations`, {
+    target: "DX_SECOND", at: "2026-01-01T00:00:00+07:00", status: "SUCCESS",
+  });
+  assert.equal(find.at, "2025-12-31T17:00:00.000Z");
+  assert.equal(find.source, "Log Orthanc (input operator)");
+
+  const { data: hookOrder } = await axios.post(`${api}/orders`, { ...payload, accessionNumber: "SYNTH-HOOK-01" });
+  const hookOrderUrl = `${api}/orders/${hookOrder.orderId}`;
+  const { data: hookScheduled } = await axios.post(`${hookOrderUrl}/schedule`);
+  const hookFile = path.join(worklistDir, "SYNTH-HOOK-01.wl");
+  const webhook = `${backendUrl}/pacs/internal/study-stable`;
+  const headers = { "X-Vismed-Study-Token": "synthetic-hook-test" };
+  const stable = {
+    studyId: "aaaaaaaa-bbbbbbbb-cccccccc-dddddddd-eeeeeeee",
+    studyInstanceUid: hookScheduled.studyInstanceUid,
+    accessionNumber: hookScheduled.accessionNumber,
+  };
+  await assert.rejects(axios.post(webhook, stable), { status: 401 });
+  await assert.rejects(axios.post(webhook, { ...stable, studyInstanceUid: "bad" }, { headers }), { status: 400 });
+  assert.equal((await axios.post(webhook, { ...stable, studyInstanceUid: "2.25.1" }, { headers })).status, 202);
+  await events.processNext();
+  assert.equal([...queued.values()][0].outcome, "IGNORED");
+  assert.equal(fs.existsSync(hookFile), true);
+  await axios.post(webhook, stable, { headers });
+  await axios.post(webhook, stable, { headers });
+  assert.equal(queued.size, 2);
+  gatewayAvailable = false;
+  await events.processNext();
+  const [persistedJob] = [...queued.values()].filter(({ deferred }) => deferred);
+  assert.equal(persistedJob.attempts, 1);
+  const pendingHook = (await createWorklistStore(storeDirectory).read()).orders.find(({ orderId }) => orderId === hookOrder.orderId);
+  assert.equal(pendingHook.status, "SCHEDULED");
+  assert.equal(pendingHook.pending.action, "complete");
+  assert.equal(fs.existsSync(hookFile), true);
+  gatewayAvailable = true;
+  persistedJob.deferred = false;
+  const restarted = createWorklistLifecycle({
+    store: createWorklistStore(storeDirectory),
+    remove: (accession) => deleteMwlInGateway(accession, backendConfig),
+  });
+  events = createStudyStableEvents(pool, restarted.completeStable);
+  await events.processNext();
+  assert.equal(persistedJob.outcome, "COMPLETED");
+  assert.equal(fs.existsSync(hookFile), false);
+  assert.equal((await restarted.read()).orders.find(({ orderId }) => orderId === hookOrder.orderId).status, "COMPLETED");
+  assert.equal(await events.processNext(), false);
 });

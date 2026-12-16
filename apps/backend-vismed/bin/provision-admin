@@ -1,0 +1,22 @@
+#!/usr/bin/env node
+const { readFileSync } = require("node:fs");
+const { createWorklistRuntime } = require("../services/worklistRuntime");
+const { addStaff, normalizeUsername } = require("../services/auth");
+
+async function provision() {
+  const runtime = createWorklistRuntime({ ...process.env, VISMED_AUTO_COMPLETE: "false" });
+  if (!runtime.pool) throw new Error("Setel koneksi vismed_app");
+  try {
+    await runtime.start();
+    const password = readFileSync(0, "utf8").replace(/\r?\n$/, "");
+    await addStaff(runtime.pool, normalizeUsername(process.argv[2]), password, "ADMIN");
+    console.log("Akun ADMIN berhasil dibuat");
+  } finally {
+    await runtime.pool.end();
+  }
+}
+
+provision().catch((error) => {
+  console.error("Pembuatan akun ADMIN gagal", error.code || error.message);
+  process.exitCode = 1;
+});

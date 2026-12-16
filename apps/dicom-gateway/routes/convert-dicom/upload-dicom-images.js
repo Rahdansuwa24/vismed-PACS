@@ -13,7 +13,7 @@ const upload = multer({ dest: "/tmp",
      }
  });
 
-const ORTHANC_URL = "http://localhost:8042";
+const ORTHANC_URL = (process.env.ORTHANC_URL || "http://127.0.0.1:8042").replace(/\/+$/, "");
 
 router.post("/upload-images", upload.array("images", 500), async (req, res) => {
   try {
@@ -58,8 +58,8 @@ router.post("/upload-images", upload.array("images", 500), async (req, res) => {
         {
           headers: form.getHeaders(),
           auth: {
-            username: process.env.ORTHANC_USER || "",
-            password: process.env.ORTHANC_PASS || ""
+            username: process.env.ORTHANC_USERNAME || process.env.ORTHANC_USER || "",
+            password: process.env.ORTHANC_PASSWORD || process.env.ORTHANC_PASS || ""
           }
         }
       );
@@ -75,7 +75,7 @@ router.post("/upload-images", upload.array("images", 500), async (req, res) => {
     });
 
   } catch (err) {
-    console.error(err);
+    console.error("Image upload failed:", err.message);
     res.status(500).json({ error: err.message });
   }
 });

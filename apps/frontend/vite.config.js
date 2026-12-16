@@ -20,11 +20,13 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/pacs': 'http://127.0.0.1:3000',
+      '/auth': 'http://127.0.0.1:3000',
+      '/dicom-web': 'http://127.0.0.1:3000',
+      '^/ohif/app-config[.]js$': 'http://127.0.0.1:3000',
+      '^/ohif(?:-patient)?(/|$)': 'http://127.0.0.1:8080',
       '/mwl': 'http://127.0.0.1:3000',
       '/ai': 'http://127.0.0.1:3000',
-      '/simulate': 'http://127.0.0.1:3000',
-      '/api': 'http://127.0.0.1:4000',
-      '/dicom-mcp': 'http://127.0.0.1:4000'
+      '/simulate': 'http://127.0.0.1:3000'
     }
   }
 })

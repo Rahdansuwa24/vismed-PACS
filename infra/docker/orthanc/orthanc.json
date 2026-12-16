@@ -10,7 +10,11 @@
   "DicomAlwaysAllowStore": true,
   "DicomAlwaysAllowFindWorklist": true,
   "DicomModalitiesInDatabase": true,
-  "DicomModalities": {},
+  "DicomAlwaysAllowFind": false,
+  "DicomAlwaysAllowGet": false,
+  "LuaScripts": ["/etc/orthanc/mcp.lua"],
+  "PythonScript": "/etc/orthanc/vismed_hooks.py",
+  "StableAge": 15,
   "UnknownSopClassAccepted": false,
   "RemoteAccessAllowed": true,
   "StorageDirectory": "/var/lib/orthanc/db",
@@ -19,9 +23,19 @@
   "MaximumPatientCount": 0,
   "ConcurrentJobs": 2,
   "HttpCompressionEnabled": true,
+  "PostgreSQL": {
+    "EnableIndex": true,
+    "EnableStorage": false,
+    "Host": "postgres-pacs",
+    "Port": 5432,
+    "Database": "vismed_orthanc",
+    "Username": "orthanc_user",
+    "EnableSsl": false
+  },
   "Worklists": {
     "Enable": true,
-    "Database": "/var/lib/orthanc/worklists"
+    "Database": "/var/lib/orthanc/worklists",
+    "DeleteWorklistsOnStableStudy": false
   },
   "DicomWeb": {
     "Enable": true,
@@ -29,6 +43,7 @@
     "EnableWado": true,
     "WadoRoot": "/wado",
     "Ssl": false,
+    "EnableMetadataCache": true,
     "StudiesMetadata": "Full",
     "SeriesMetadata": "Full"
   }

@@ -19,6 +19,7 @@ app.use("/api", mwlRead);
 app.use("/api", uploadImages);
 app.use("/api", uploadVideos);
 app.use("/api/decode-dicom", decodeDicomRouter);
+app.use("/internal", require("./routes/decode-dicom/sr-summary").createSrSummaryRouter());
 app.use("/dicom-mcp", dicomMcpRouter);
 
 // Proxy endpoint ke Ollama Server
@@ -43,6 +44,7 @@ ollamaProxy.use(async (req, res) => {
 });
 app.use("/api/ollama", ollamaProxy);
 
-app.listen(4000, "0.0.0.0", () => {
-  console.log("🚀 MWL SERVER RUNNING ON 4000");
+const port = Number(process.env.PORT) || 4000;
+app.listen(port, "0.0.0.0", () => {
+  console.log("🚀 MWL SERVER RUNNING ON", port);
 });

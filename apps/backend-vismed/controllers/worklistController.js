@@ -6,7 +6,7 @@ const {
 const { createSimDbClient } = require("../services/simDb");
 const { getBodyValue, sendUpstreamError } = require("../utils/requestHelpers");
 
-const ALLOWED_MODALITIES = new Set(["CT", "MR", "ES", "CR", "XC", "XR", "US"]);
+const ALLOWED_MODALITIES = new Set(["CT", "MR", "ES", "CR", "XC", "XR", "US", "DX"]);
 const REQUIRED_MWL_FIELDS = [
   "patientID",
   "patientName",
@@ -23,13 +23,18 @@ function formatDate(value, fallback = "") {
 
 function formatTime(value, fallback = "100000") {
   if (!value) return fallback;
+  if (/^\d{6}$/.test(value)) return value;
+  if (/^\d{4}$/.test(value)) return `${value}00`;
   const [hour = "00", minute = "00", second = "00"] = String(value).split(":");
   return `${hour.padStart(2, "0")}${minute.padStart(2, "0")}${second.padStart(2, "0")}`;
 }
 
 function validateModality(value) {
   const modality = String(value || "CT").toUpperCase();
-  return ALLOWED_MODALITIES.has(modality) ? modality : "CT";
+  if (!ALLOWED_MODALITIES.has(modality)) {
+    throw Object.assign(new Error("Modalitas tidak didukung"), { statusCode: 400 });
+  }
+  return modality;
 }
 
 function normalizePatientName(value) {

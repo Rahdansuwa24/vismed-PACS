@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-MODELS_DIR = Path(os.getenv("VISION_MODEL_DIR", BASE_DIR.parents[1] / "models"))
+MODELS_DIR = Path(os.getenv("VISION_MODEL_DIR", BASE_DIR.parent.parent / "models"))
 
 models = {
     "ct_brain": {"path": "ct_brain/model.onnx", "input_shape": (1, 3, 224, 224), "input_name": "input"},

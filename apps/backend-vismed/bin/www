@@ -25,9 +25,12 @@ var server = http.createServer(app);
  * Listen on provided port, on all network interfaces.
  */
 
-server.listen(port, '0.0.0.0');
 server.on('error', onError);
 server.on('listening', onListening);
+app.locals.startWorklist().then(() => server.listen(port, '0.0.0.0')).catch((error) => {
+  console.error('Gagal menyiapkan penyimpanan worklist PostgreSQL', error.code || error.message);
+  process.exit(1);
+});
 
 /**
  * Normalize a port into a number, string, or false.
