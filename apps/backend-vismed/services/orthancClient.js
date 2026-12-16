@@ -30,7 +30,16 @@ async function findStudiesByPatientId(patientID, config = getConfig(), httpClien
   return response.data;
 }
 
+async function hasUniqueStudy(uid, orthancId, patientId, config = getConfig(), httpClient = axios) {
+  const { data } = await httpClient.post(`${config.orthancUrl}/tools/find`, {
+    Level: "Study", Expand: true, Limit: 2, Query: { StudyInstanceUID: uid },
+  }, { auth: config.orthancAuth, timeout: 10000, maxRedirects: 0 });
+  return Array.isArray(data) && data.length === 1 && data[0].ID === orthancId &&
+    data[0].MainDicomTags?.StudyInstanceUID === uid && data[0].PatientMainDicomTags?.PatientID === patientId;
+}
+
 module.exports = {
   findStudiesByPatientId,
+  hasUniqueStudy,
   listStudies,
 };

@@ -15,6 +15,12 @@ VISMED_APP_DB_PASSWORD=$(openssl rand -hex 24)
 VISMED_STUDY_HOOK_TOKEN=$(openssl rand -hex 32)
 export POSTGRES_ADMIN_PASSWORD ORTHANC_DB_PASSWORD VISMED_APP_DB_PASSWORD VISMED_STUDY_HOOK_TOKEN
 export VISMED_AUTO_COMPLETE=true
+VISMED_VIEWER_SECRET=$(openssl rand -hex 32)
+VISMED_INTERNAL_TOKEN=$(openssl rand -hex 32)
+VISMED_SR_SERVICE_TOKEN=$(openssl rand -hex 32)
+VISMED_SYNTHETIC_ADMIN_PASSWORD=$(openssl rand -hex 24)
+export VISMED_VIEWER_SECRET VISMED_INTERNAL_TOKEN VISMED_SR_SERVICE_TOKEN VISMED_SYNTHETIC_ADMIN_PASSWORD
+export VISMED_PUBLIC_ORIGIN=http://backend-vismed:3000 VISMED_SECURE_COOKIES=false
 unset DICOM_MCP_ORTHANC_HOST DICOM_MCP_ORTHANC_PORT DICOM_MCP_ORTHANC_AET DICOM_MCP_CALLING_AET
 unset VISION_SERVICE_URL OLLAMA_HOST
 touch "$scratch/synthetic.env"
@@ -77,26 +83,39 @@ curl -fsS "$url/dicom-mcp/patients?patientId=SYN001" | grep -q SYN001
 echo "Health, MWL, video dan C-FIND sintetis lulus."
 CHECK
 
-compose exec -T dicom-gateway /opt/venv/bin/python - <<'CHECK'
+printf '%s\n' "$VISMED_SYNTHETIC_ADMIN_PASSWORD" | compose exec -T backend-vismed node bin/provision-admin synthetic-admin
+compose exec -T -e VISMED_SYNTHETIC_ADMIN_PASSWORD dicom-gateway /opt/venv/bin/python - <<'CHECK'
 import base64
 import io
+import http.cookiejar
 import json
 import os
 import pathlib
 import time
 from datetime import date
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import ExplicitVRLittleEndian, SecondaryCaptureImageStorage, generate_uid
 
-manager = "http://backend-vismed:3000/mwl/manager"
+backend = "http://backend-vismed:3000"
+manager = f"{backend}/mwl/manager"
+browser = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
 def send_json(url, body=None):
     request = Request(url, data=json.dumps(body).encode() if body is not None else None,
-                      headers={"Content-Type": "application/json"})
-    with urlopen(request, timeout=10) as response:
+                      headers={"Content-Type": "application/json", "Origin": backend})
+    with browser.open(request, timeout=10) as response:
         return json.load(response)
+
+admin_password = os.environ["VISMED_SYNTHETIC_ADMIN_PASSWORD"]
+send_json(f"{backend}/auth/login", {"kind": "staff", "username": "synthetic-admin", "password": admin_password})
+request = Request(f"{backend}/auth/staff", data=json.dumps({
+    "username": "synthetic-radiographer", "password": admin_password, "role": "RADIOGRAPHER",
+}).encode(), headers={"Content-Type": "application/json", "Origin": backend})
+with browser.open(request, timeout=15) as response:
+    assert response.status == 201
+send_json(f"{backend}/auth/login", {"kind": "staff", "username": "synthetic-radiographer", "password": admin_password})
 
 order = send_json(f"{manager}/orders", {
     "patientID": "SYN-STABLE", "patientName": "SYNTHETIC ONLY",

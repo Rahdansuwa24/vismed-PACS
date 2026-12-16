@@ -62,10 +62,10 @@ RAM sementara bisa melampaui kapasitas cache.
 ## 2. Pintu Masuk Nginx Container
 
 Nginx dalam container `frontend` menjadi pintu masuk HTTP pada port host `80`.
-Ia menyajikan SPA pada `/`, mem-proxy `/ohif/` ke Nginx dalam container `ohif`
-di `ohif:8080`, dan mem-proxy `/dicom-web/` langsung ke `orthanc:8042`.
+Ia menyajikan SPA pada `/`, mem-proxy aset `/ohif/` dan `/ohif-patient/` ke
+container `ohif`, dan mengirim DICOMweb ke backend untuk otorisasi sesi.
 Nginx OHIF tetap menyajikan aset statis OHIF. Rute `/pacs`, `/mwl`, `/ai`,
-dan `/simulate` menuju `backend-vismed:3000`; `/api` dan `/dicom-mcp` menuju
+dan `/simulate` menuju `backend-vismed:3000`; `/api` dan `/dicom-mcp` tetap internal di
 `dicom-gateway:4000`. Prefix DICOMweb dipertahankan.
 Orthanc HTTP (`127.0.0.1:8042`), OHIF (`127.0.0.1:8080`), dan backend
 (`127.0.0.1:3000`) tetap terikat loopback host; Orthanc Admin UI diakses
@@ -126,6 +126,8 @@ Untuk memvalidasi Compose tanpa membuka konfigurasi aktif, gunakan
 dengan nilai uji nonrahasia untuk `ORTHANC_USERNAME`, `ORTHANC_PASSWORD`,
 `POSTGRES_ADMIN_PASSWORD`, `ORTHANC_DB_PASSWORD`, dan `VISMED_APP_DB_PASSWORD`.
 Sertakan `VISMED_STUDY_HOOK_TOKEN` jika penyelesaian otomatis diaktifkan.
+Sertakan nilai sintetis terpisah untuk `VISMED_VIEWER_SECRET`,
+`VISMED_INTERNAL_TOKEN`, dan `VISMED_SR_SERVICE_TOKEN`.
 Opsi `--no-env-resolution` mencegah pembacaan env file service ECG saat
 validasi.
 

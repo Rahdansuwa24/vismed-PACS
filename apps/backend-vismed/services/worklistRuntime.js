@@ -26,7 +26,7 @@ function createWorklistRuntime(env = process.env) {
   const lifecycle = createWorklistLifecycle({ store });
   const events = autoComplete ? createStudyStableEvents(pool, lifecycle.completeStable) : undefined;
   return {
-    lifecycle, events, token: env.VISMED_STUDY_HOOK_TOKEN,
+    lifecycle, events, pool, token: env.VISMED_STUDY_HOOK_TOKEN,
     async start() {
       const { rows: [connection] } = await pool.query("SELECT current_database() AS database");
       if (connection.database !== "vismed_app") {

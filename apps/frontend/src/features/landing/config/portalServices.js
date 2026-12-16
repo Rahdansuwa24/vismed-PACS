@@ -17,9 +17,8 @@ export const PORTAL_GATEWAYS = [
     description: "Penampil citra radiologi DICOM berbasis web.",
     statusBadge: "Aktif",
     statusTone: "live",
-    path: "/ohif/",
+    path: "/ohif-launch",
     interactive: true,
-    external: true,
   },
   {
     id: "orthanc",

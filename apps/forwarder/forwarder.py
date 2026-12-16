@@ -519,13 +519,13 @@ class ForwarderOrchestrator:
         if not self.config.backend_url:
             return
         try:
-            requests.post(f"{self.config.backend_url}/pacs/ecg-log", json={"timestamp": time.strftime("%Y-%m-%d %H:%M:%S"), "level": level, "filename": filename, "nomor_pelayanan": str(nomor), "status": status, "message": message}, timeout=2)
+            requests.post(f"{self.config.backend_url}/pacs/ecg-log", json={"timestamp": time.strftime("%Y-%m-%d %H:%M:%S"), "level": level, "filename": filename, "nomor_pelayanan": str(nomor), "status": status, "message": message}, headers={"X-Vismed-Internal-Token": os.getenv("VISMED_INTERNAL_TOKEN", "")}, timeout=2)
         except requests.RequestException: logger.debug("Backend VisMed tidak dapat menerima telemetry log.")
 
     def _heartbeat_loop(self):
         while not self.stop_event.is_set():
             try:
-                requests.post(f"{self.config.backend_url}/pacs/ecg-heartbeat", json={"watchDir": str(self.config.ftp_root), "orthancUrl": self.config.orthanc_url, "stationName": self.config.dicom_station_name}, timeout=2)
+                requests.post(f"{self.config.backend_url}/pacs/ecg-heartbeat", json={"watchDir": str(self.config.ftp_root), "orthancUrl": self.config.orthanc_url, "stationName": self.config.dicom_station_name}, headers={"X-Vismed-Internal-Token": os.getenv("VISMED_INTERNAL_TOKEN", "")}, timeout=2)
             except requests.RequestException: logger.debug("Backend VisMed tidak dapat menerima heartbeat.")
             self.stop_event.wait(self.config.heartbeat_seconds)
 

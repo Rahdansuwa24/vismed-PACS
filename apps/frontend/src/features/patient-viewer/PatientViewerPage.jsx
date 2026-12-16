@@ -1,175 +1,184 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
-import "./patientViewer.css";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import axios from "axios";
 import PatientAccessModal from "./components/PatientAccessModal";
-import PatientViewerHeader from "./components/PatientViewerHeader";
-import PatientViewerMainContent from "./components/PatientViewerMainContent";
-import PatientViewerSidebar from "./components/PatientViewerSidebar";
+import "./patient-access.css";
 
-function formatDicomDate(dateStr) {
-    if (!dateStr || dateStr.length !== 8) return dateStr;
-    const year = dateStr.substring(0, 4);
-    const monthStr = dateStr.substring(4, 6);
-    const dayStr = dateStr.substring(6, 8);
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const monthIdx = parseInt(monthStr, 10) - 1;
-    const day = parseInt(dayStr, 10);
-    if (isNaN(monthIdx) || monthIdx < 0 || monthIdx > 11) return dateStr;
-    return `${day} ${months[monthIdx]} ${year}`;
+const PORTAL = "/pacs/patient-view";
+const statuses = {
+  absent: "Belum ada DICOM SR untuk pemeriksaan ini.",
+  non_final: "Laporan sedang menunggu penyelesaian atau verifikasi.",
+  unsupported: "Format DICOM SR pemeriksaan ini belum didukung.",
+  unavailable: "Laporan belum dapat dimuat.",
+};
+
+function Report({ sr }) {
+  if (!sr) return null;
+  if (sr.status !== "available") return <p role="status">{statuses[sr.status]}</p>;
+  return <div>
+    {sr.partial && <p>Sebagian dokumen belum dapat ditampilkan.</p>}
+    {sr.reports.map((report) => <article key={report.instanceUID}>
+      <h3>Laporan {report.date}</h3>
+      {report.observers?.length > 0 && <p>Diverifikasi oleh {report.observers.map((entry) => entry.name).filter(Boolean).join(", ")}</p>}
+      <dl>
+        {report.items.map((item, index) => <div key={index}>
+          <dt>{item.concept?.meaning || ({ TEXT: "Temuan", NUM: "Pengukuran", IMAGE: "Referensi citra" }[item.type] || "Koordinat")}</dt>
+          <dd>{item.type === "TEXT" ? item.text : item.type === "NUM" ?
+            [item.value, item.unit?.meaning || item.unit?.value].filter(Boolean).join(" ") :
+            item.references ? (item.references.map((entry) => entry.sopInstanceUID).join(", ") || "Citra tidak tersedia") :
+              [item.graphicType, item.coordinates?.join(", ")].filter(Boolean).join(" · ")}</dd>
+        </div>)}
+      </dl>
+    </article>)}
+  </div>;
 }
 
-function PatientViewerPage() {
-    const navigate = useNavigate()
-    const [mobileMenu, setMobileMenu] = useState(false)
-    const [patientIdInput, setPatientIdInput] = useState('')
-    const [isAuthenticated, setIsAuthenticated] = useState(false)
-    
-    // Live PACS data states
-    const [patientData, setPatientData] = useState(null)
-    const [seriesList, setSeriesList] = useState([])
-    const [selectedSeries, setSelectedSeries] = useState(null)
-    const [currentInstanceIndex, setCurrentInstanceIndex] = useState(0)
-    
-    const [isLoading, setIsLoading] = useState(false)
-    const [error, setError] = useState(null)
+function errorText(error, fallback) {
+  if (error.response?.status === 401) return "Sesi berakhir atau login tidak berhasil.";
+  if (error.response?.status === 429) return "Terlalu banyak percobaan. Coba lagi dalam 15 menit.";
+  return error.response?.data?.error || fallback;
+}
 
-    const handlePatientAccess = async () => {
-        if (!patientIdInput.trim()) {
-            alert('Masukkan Patient ID terlebih dahulu');
-            return;
+export default function PatientViewerPage() {
+  const [portal, setPortal] = useState(null);
+  const [selected, setSelected] = useState("");
+  const [sr, setSr] = useState(null);
+  const [viewer, setViewer] = useState(null);
+  const [viewerExpired, setViewerExpired] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [refreshReport, setRefreshReport] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    axios.get(PORTAL, { signal: controller.signal }).then(({ data }) => setPortal(data))
+      .catch((err) => {
+        if (!axios.isCancel(err) && err.response?.status !== 401 && err.response?.status !== 403) {
+          setError("Portal belum dapat dimuat.");
         }
-        setIsLoading(true);
-        setError(null);
-        try {
-            const response = await axios.get(`/pacs/patient-view?patientID=${encodeURIComponent(patientIdInput.trim())}`);
-            const data = response.data;
-            
-            const study = data.study;
-            const analysis = data.analysis;
-            const decodedStudy = analysis?.decodedStudy || {};
-            const instances = decodedStudy.instances || [];
+      }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
 
-            // Extract tags
-            const ptTags = study.PatientMainDicomTags || {};
-            const stTags = study.MainDicomTags || {};
-
-            const fetchedPatient = {
-                patientName: ptTags.PatientName || decodedStudy.studyMetadata?.PatientName || 'Unknown Patient',
-                patientID: ptTags.PatientID || decodedStudy.studyMetadata?.PatientID || patientIdInput,
-                modality: stTags.Modality || decodedStudy.studyMetadata?.Modality || 'CT',
-                studyDate: stTags.StudyDate ? formatDicomDate(stTags.StudyDate) : (decodedStudy.studyMetadata?.StudyDate ? formatDicomDate(decodedStudy.studyMetadata?.StudyDate) : 'Unknown Date'),
-                hospital: study.MainDicomTags?.InstitutionName || decodedStudy.studyMetadata?.InstitutionName || 'RSI Surabaya',
-                radiologist: study.MainDicomTags?.ReferringPhysicianName || 'Dr. Andika, Sp.Rad',
-                findings: analysis?.findings || analysis?.aiResponse?.findings || 'Findings not available.',
-                impression: analysis?.impression || analysis?.aiResponse?.impression || 'Impression not available.',
-                summary: analysis?.summary || analysis?.aiResponse?.summary || 'Summary not available.',
-                aiReport: analysis?.aiResponse?.response || null,
-                onnxResult: analysis?.onnxResult
-            };
-
-            // Group instances by SeriesDescription
-            const instancesBySeries = {};
-            instances.forEach(inst => {
-                const seriesDesc = inst.metadata?.SeriesDescription || "Series 1";
-                if (!instancesBySeries[seriesDesc]) {
-                    instancesBySeries[seriesDesc] = [];
-                }
-                instancesBySeries[seriesDesc].push(inst);
-            });
-
-            // Map grouped instances to series list format
-            let processedSeries = Object.keys(instancesBySeries).map((seriesName, idx) => {
-                const seriesInstances = instancesBySeries[seriesName];
-                seriesInstances.sort((a, b) => (a.index || 0) - (b.index || 0));
-                
-                return {
-                    id: idx + 1,
-                    title: seriesName,
-                    description: seriesInstances[0]?.metadata?.BodyPartExamined || stTags.StudyDescription || "Pemeriksaan Radiologi",
-                    images: seriesInstances.length,
-                    image: `data:image/png;base64,${seriesInstances[0]?.imagePngBase64}`,
-                    instances: seriesInstances
-                };
-            });
-
-            // Fallback if no instances returned from decode server
-            if (processedSeries.length === 0) {
-                processedSeries = [
-                    {
-                        id: 1,
-                        title: 'No Images Available',
-                        description: 'Citra DICOM tidak dapat didecode oleh server.',
-                        images: 0,
-                        image: 'https://images.unsplash.com/photo-1579154204601-01588f351e67?q=80&w=1200&auto=format&fit=crop',
-                        instances: []
-                    }
-                ];
-            }
-
-            setPatientData(fetchedPatient);
-            setSeriesList(processedSeries);
-            setSelectedSeries(processedSeries[0]);
-            setCurrentInstanceIndex(0);
-            setIsAuthenticated(true);
-        } catch (err) {
-            console.error("Gagal verifikasi rekam medis:", err);
-            setError(err.response?.data?.error || err.message || "Gagal memuat rekam medis");
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handleBack = () => {
-        if (window.history.length > 1) {
-            navigate(-1)
+  useEffect(() => {
+    if (!selected) return;
+    const controller = new AbortController();
+    axios.get(`${PORTAL}/studies/${encodeURIComponent(selected)}/sr`, { signal: controller.signal })
+      .then(({ data }) => setSr(data))
+      .catch((err) => {
+        if (axios.isCancel(err)) return;
+        if (err.response?.status === 401) {
+          setPortal(null);
+          setSelected("");
+          setViewer(null);
+          setError("Sesi berakhir. Silakan masuk kembali.");
         } else {
-            navigate('/vismed')
+          setSr({ status: "unavailable" });
         }
-    }
+      }).finally(() => { if (!controller.signal.aborted) setReportBusy(false); });
+    return () => controller.abort();
+  }, [selected, refreshReport]);
 
-    return (
-        <div className="pv-page">
-            {!isAuthenticated && (
-                <PatientAccessModal
-                    patientIdInput={patientIdInput}
-                    setPatientIdInput={setPatientIdInput}
-                    handlePatientAccess={handlePatientAccess}
-                    isLoading={isLoading}
-                    error={error}
-                    onBack={() => navigate('/vismed')}
-                />
-            )}
+  useEffect(() => {
+    if (!viewer) return;
+    const timer = setTimeout(() => {
+      setViewer(null);
+      setViewerExpired(true);
+    }, Math.max(0, Date.parse(viewer.expiresAt) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [viewer]);
 
-            <PatientViewerHeader
-                mobileMenu={mobileMenu}
-                setMobileMenu={setMobileMenu}
-                onBack={handleBack}
-            />
+  async function authenticate(values, register) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (register) {
+        const { data } = await axios.post("/auth/register", values);
+        setNotice(`Kode pendaftaran: ${data.registrationCode}. Tunjukkan kode ini kepada petugas saat verifikasi identitas.`);
+      } else {
+        await axios.post("/auth/login", { kind: "patient", username: values.patientID, password: values.password });
+        setPortal((await axios.get(PORTAL)).data);
+      }
+    } catch (err) {
+      setError(errorText(err, "Permintaan akun belum dapat diproses."));
+    } finally { setBusy(false); }
+  }
 
-            <div className="pv-layout">
-                <PatientViewerSidebar
-                    mobileMenu={mobileMenu}
-                    patient={patientData}
-                    patientIdInput={patientIdInput}
-                />
+  async function openViewer() {
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await axios.post(`${PORTAL}/studies/${encodeURIComponent(selected)}/viewer`);
+      setViewer(data);
+      setViewerExpired(false);
+    } catch (err) {
+      setError(errorText(err, "Citra belum dapat dibuka."));
+      if (err.response?.status === 401) {
+        setPortal(null);
+        setSelected("");
+        setViewer(null);
+      }
+    } finally { setBusy(false); }
+  }
 
-                {selectedSeries && (
-                    <PatientViewerMainContent
-                        patient={patientData}
-                        selectedSeries={selectedSeries}
-                        seriesData={seriesList}
-                        setSelectedSeries={(series) => {
-                            setSelectedSeries(series);
-                            setCurrentInstanceIndex(0);
-                        }}
-                        currentInstanceIndex={currentInstanceIndex}
-                        setCurrentInstanceIndex={setCurrentInstanceIndex}
-                    />
-                )}
-            </div>
+  async function logout() {
+    setBusy(true);
+    setError("");
+    try {
+      await axios.post("/auth/logout");
+      setPortal(null);
+      setViewer(null);
+      setSelected("");
+      setNotice("");
+      setSr(null);
+    } catch {
+      setError("Gagal mengakhiri sesi. Coba lagi.");
+    } finally { setBusy(false); }
+  }
+
+  return <main className="access-page">
+    <header><Link to="/">Beranda</Link><Link to="/login">Login pegawai</Link></header>
+    <h1>Portal pasien</h1>
+    {error && <p role="alert" className="access-error">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {loading ? <p role="status">Memuat sesi…</p> : !portal ? (
+      <PatientAccessModal submit={authenticate} busy={busy} />
+    ) : <>
+      <section className="access-panel">
+        <div className="access-actions"><h2>Pemeriksaan</h2>
+          <button type="button" className="access-secondary" onClick={logout} disabled={busy}>Keluar</button>
         </div>
-    )
+        {!portal.studies.length ? <p>Belum ada pemeriksaan yang dapat diakses.</p> : <label>Pilih pemeriksaan
+          <select value={selected} disabled={busy} onChange={(event) => {
+            setSelected(event.target.value); setViewer(null); setViewerExpired(false); setSr(null);
+            setReportBusy(Boolean(event.target.value));
+          }}>
+            <option value="">Pilih pemeriksaan</option>
+            {portal.studies.map((study) => <option key={study.studyInstanceUID} value={study.studyInstanceUID}>
+              {[study.date, study.description || "Pemeriksaan radiologi"].filter(Boolean).join(" · ")}
+            </option>)}
+          </select>
+        </label>}
+        {selected && <div className="access-actions">
+          {portal.viewerEnabled ? <button disabled={busy} type="button" onClick={openViewer}>
+            {viewerExpired ? "Perbarui akses citra" : "Buka citra"}
+          </button> : <p>Viewer citra pasien belum tersedia.</p>}
+          {viewerExpired && <p role="status">Akses citra telah kedaluwarsa.</p>}
+        </div>}
+      </section>
+      {viewer && <iframe className="access-frame" title="Citra pemeriksaan" src={viewer.url} referrerPolicy="no-referrer" />}
+      {selected && <section className="access-panel">
+        <div className="access-actions"><h2>Hasil dokter</h2>
+          {sr?.status === "unavailable" && <button type="button" onClick={() => {
+            setReportBusy(true); setSr(null); setRefreshReport((value) => value + 1);
+          }}>Muat ulang</button>}
+        </div>
+        {reportBusy ? <p role="status">Memuat laporan…</p> : <Report sr={sr} />}
+      </section>}
+    </>}
+  </main>;
 }
-
-export default PatientViewerPage

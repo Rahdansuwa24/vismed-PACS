@@ -460,9 +460,14 @@ function stripImageData(decodedStudy) {
 }
 
 async function defaultPostToAi(aiUrl, payload) {
+  const headers = { "Content-Type": "application/json" };
+  if (aiUrl === process.env.VISMED_AI_URL && process.env.VISMED_INTERNAL_TOKEN) {
+    headers["X-Vismed-Internal-Token"] = process.env.VISMED_INTERNAL_TOKEN;
+  }
   const response = await fetch(aiUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
+    redirect: "error",
     body: JSON.stringify(payload),
   });
 

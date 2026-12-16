@@ -1,0 +1,33 @@
+window.config = {
+  routerBasename: "/ohif-patient/",
+  showStudyList: false,
+  extensions: [
+    "@ohif/extension-default",
+    "@ohif/extension-cornerstone",
+    "@ohif/extension-cornerstone-dicom-sr",
+  ],
+  modes: ["@ohif/mode-vismed-readonly"],
+  showLoadingIndicator: true,
+  showErrorPage: true,
+  defaultDataSourceName: "vismedPatient",
+  dataSources: [{
+    namespace: "@ohif/extension-default.dataSourcesModule.dicomweb",
+    sourceName: "vismedPatient",
+    friendlyName: "VisMed Patient DICOMweb",
+    configuration: {
+      name: "vismedPatient",
+      qidoRoot: "/pacs/patient-dicomweb",
+      wadoRoot: "/pacs/patient-dicomweb",
+      wadoUriRoot: "/pacs/patient-dicomweb",
+      qidoSupportsIncludeField: true,
+      imageRendering: "wadors",
+      thumbnailRendering: "wadors",
+      enableStudyLazyLoad: true,
+      supportsReject: false,
+      supportsWildcard: false,
+      supportsFuzzyMatching: false,
+      dicomUploadEnabled: false,
+      bulkDataURI: { enabled: true },
+    },
+  }],
+};

@@ -15,7 +15,7 @@ Panduan ini mengikuti `docker-compose.yml` di root repository. Detail volume, pi
 | `dicom-gateway` | Container `vismed-dicom-gateway` termasuk MCP via stdio | `127.0.0.1:4000` |
 | `ai-vision-service` | Container `vismed-ai-vision` | `127.0.0.1:5000` |
 
-Nginx dalam container frontend menjadi pintu masuk HTTP untuk browser: menyajikan `/`, meneruskan `/ohif/` ke Nginx container OHIF yang menyajikan aset statis, dan `/dicom-web/` langsung ke Orthanc. Ia juga meneruskan `/pacs`, `/mwl`, `/ai`, dan `/simulate` ke `backend-vismed:3000`; `/api` dan `/dicom-mcp` ke gateway di `dicom-gateway:4000`. Backend memakai nama service `orthanc:8042` pada jaringan Compose dan `dicom-gateway:4000` untuk gateway. `127.0.0.1` di dalam container menunjuk container itu sendiri, bukan host VM.
+Nginx frontend menyajikan SPA dan aset OHIF. Ia meneruskan `/auth`, `/pacs`, `/mwl`, `/ai`, `/simulate`, dan `/dicom-web` ke backend untuk otorisasi. API gateway dan MCP hanya digunakan dari jaringan internal atau loopback host. Backend menghubungi `orthanc:8042` dan `dicom-gateway:4000` di jaringan Compose.
 
 ### Pemetaan menurut fase
 
@@ -68,6 +68,18 @@ Berkas DICOM tetap berada pada direktori `ORTHANC_DB_DIR`.
 Untuk upgrade dari SQLite atau store JSON, ikuti prosedur cutover dan rollback
 sebelum menyalakan stack baru. `VISMED_AUTO_COMPLETE` dapat diaktifkan setelah
 uji sintetis per modalitas. [Panduan migrasi PostgreSQL](../../infra/docker/README.md#6-postgresql-dan-migrasi-dari-tahap-1)
+
+## Bootstrap akun dan viewer
+
+Isi `VISMED_VIEWER_SECRET` (minimal 32 byte), `VISMED_INTERNAL_TOKEN`, dan
+`VISMED_SR_SERVICE_TOKEN` dengan nilai terpisah dari penyimpanan rahasia.
+Setel `VISMED_PUBLIC_ORIGIN` ke origin HTTPS yang diakses browser, termasuk
+port bila perlu. Biarkan `VISMED_SECURE_COOKIES=true` pada deployment.
+Forwarder di luar Compose perlu `VISMED_INTERNAL_TOKEN` yang sama dengan
+backend untuk heartbeat dan log.
+
+Setelah backend siap, buat ADMIN pertama dari terminal tepercaya yang
+meneruskan password melalui stdin. [Prosedur akun dan OHIF](../../infra/docker/ohif/README.md)
 
 ## Urutan pemasangan VM
 

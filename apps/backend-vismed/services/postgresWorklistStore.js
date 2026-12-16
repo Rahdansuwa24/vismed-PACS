@@ -71,9 +71,10 @@ function createPostgresWorklistStore(pool, { legacyStore = createWorklistStore()
         await client.query("CREATE TABLE IF NOT EXISTS vismed_migrations (name text PRIMARY KEY)");
         const { rows } = await client.query("SELECT name FROM vismed_migrations");
         const applied = new Set(rows.map(({ name }) => name));
-        if (!applied.has("001-worklist")) {
-          await client.query(await readFile(path.join(__dirname, "../db/001-worklist.sql"), "utf8"));
-          await client.query("INSERT INTO vismed_migrations VALUES ($1)", ["001-worklist"]);
+        for (const migration of ["001-worklist", "002-auth"]) {
+          if (applied.has(migration)) continue;
+          await client.query(await readFile(path.join(__dirname, "../db", `${migration}.sql`), "utf8"));
+          await client.query("INSERT INTO vismed_migrations VALUES ($1)", [migration]);
         }
         if (!applied.has("legacy-worklist-import")) {
           await writeChanges(client, await legacyStore.read());
