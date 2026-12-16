@@ -2,11 +2,12 @@
 
 Panduan ini mengikuti `docker-compose.yml` di root repository. Detail volume, pintu masuk Nginx container, migrasi, dan registrasi modality ada di [panduan Docker Compose](../../infra/docker/README.md).
 
-## Topologi 7 container
+## Topologi 8 container
 
 | Layanan | Lokasi | Port dan akses |
 | :--- | :--- | :--- |
 | `orthanc` (`orthancteam/orthanc:26.11.1`) | Container `vismed-orthanc` | HTTP `127.0.0.1:8042`; DICOM `4242` pada host VM |
+| `postgres-pacs` (`postgres:16-alpine`) | Indeks Orthanc dan database aplikasi | Internal `postgres-pacs:5432` |
 | `ohif` | Container `vismed-ohif` dengan Nginx untuk aset statis | Internal `ohif:8080`; host `127.0.0.1:8080` |
 | `ecg-forwarder` | Container `vismed-ecg-forwarder` | FTP host `21` → container `2121`; pasif `60000-60010` |
 | `backend-vismed` | Container | `127.0.0.1:3000` |
@@ -20,8 +21,8 @@ Nginx dalam container frontend menjadi pintu masuk HTTP untuk browser: menyajika
 
 | Fase | Alamat browser | Koneksi internal dan jaringan |
 | :--- | :--- | :--- |
-| Development lokal | `http://127.0.0.1/`, OHIF `http://127.0.0.1/ohif/`; jika port 80 bentrok, setel `FRONTEND_PORT=8081`, tambahkan `:8081` pada URL browser dan `OHIF_VIEWER_URL` | Tujuh container Compose pada host pengembang. |
-| Staging VM | `http://<STAGING_VM_IP>/` dan `/ohif/` melalui frontend port `80`, tanpa SSH tunnel | Tujuh container berjalan di VM staging. Port `80/tcp` harus dapat dijangkau PC melalui jaringan dan firewall; DICOM `4242`, FTP `21`, dan rentang pasif dibatasi ke jaringan alat. |
+| Development lokal | `http://127.0.0.1/`, OHIF `http://127.0.0.1/ohif/`; jika port 80 bentrok, setel `FRONTEND_PORT=8081`, tambahkan `:8081` pada URL browser dan `OHIF_VIEWER_URL` | Delapan container Compose pada host pengembang. |
+| Staging VM | `http://<STAGING_VM_IP>/` dan `/ohif/` melalui frontend port `80`, tanpa SSH tunnel | Delapan container berjalan di VM staging. Port `80/tcp` harus dapat dijangkau PC melalui jaringan dan firewall; DICOM `4242`, FTP `21`, dan rentang pasif dibatasi ke jaringan alat. |
 | Production VM | `http://<PROD_VM_IP>/` sampai HTTPS container dikonfigurasi; setelah itu `https://<DOMAIN_RS>/` | Topologi sama; data dan model pada disk persisten host. HTTP Orthanc `8042`, OHIF `8080`, dan backend `3000` tetap terikat loopback VM. |
 
 Port `5173` hanya untuk Vite ketika frontend dikembangkan terpisah. Rincian binding dan proxy ada di [panduan Docker Compose](../../infra/docker/README.md).
@@ -57,6 +58,16 @@ Variabel integrasi SIMRS ada di contoh forwarder; isi endpoint dan kredensial ha
 ### AI Vision dan frontend
 
 Atur `VISION_MODEL_DIR` di root ke direktori berisi `<domain>/model.onnx` yang dapat dibaca UID 1000. Compose memasangnya di `/app/models:ro`. Default `VISION_PRELOAD_MODELS=false` dan `VISION_MAX_LOADED_MODELS=2` memuat sesi sesuai permintaan. `VISION_MAX_FILES` dan `VISION_MAX_FILE_BYTES` membatasi input. Frontend memakai aset statis Vite dan proxy Nginx.
+
+## PostgreSQL dan upgrade deployment
+
+Siapkan `POSTGRES_DATA_DIR`, tiga password terpisah untuk admin PostgreSQL,
+role Orthanc, dan role backend sesuai `.env.docker.example`. Isi
+`VISMED_STUDY_HOOK_TOKEN` jika akan mengaktifkan penyelesaian otomatis.
+Berkas DICOM tetap berada pada direktori `ORTHANC_DB_DIR`.
+Untuk upgrade dari SQLite atau store JSON, ikuti prosedur cutover dan rollback
+sebelum menyalakan stack baru. `VISMED_AUTO_COMPLETE` dapat diaktifkan setelah
+uji sintetis per modalitas. [Panduan migrasi PostgreSQL](../../infra/docker/README.md#6-postgresql-dan-migrasi-dari-tahap-1)
 
 ## Urutan pemasangan VM
 

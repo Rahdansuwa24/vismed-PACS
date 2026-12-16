@@ -76,6 +76,8 @@ test("MWL create/read roundtrip keeps radiologist and room and cleans temp files
         const content = fs.readFileSync(args[1], "utf8");
         assert.match(content, /\(0040,0006\) PN \[DR\^SYNTH\]/);
         assert.match(content, /\(0040,0010\) LO \[SYNTH ROOM\]/);
+        assert.match(content, /\(0020,000D\) UI \[2\.25\.\d+\]/);
+        assert.deepEqual(fs.readdirSync(worklistDir), []);
         fs.writeFileSync(args[2], JSON.stringify(makeDicomJson()));
         return { status: 0, stdout: "", stderr: "" };
       },
@@ -114,6 +116,7 @@ test("MWL create/read roundtrip keeps radiologist and room and cleans temp files
   });
 
   assert.equal(created.data.status, "OK");
+  assert.equal(path.basename(created.data.file), "SYNTH-ACC-01.wl");
   assert.equal(fs.readdirSync(tempDir).length, 0);
 
   const listed = await axios.get(`${baseUrl}/mwl-get`);

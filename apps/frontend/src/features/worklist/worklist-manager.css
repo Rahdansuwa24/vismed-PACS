@@ -1,0 +1,60 @@
+.mwl-manager {
+  min-height: 100vh;
+  padding: clamp(1rem, 4vw, 3rem);
+  background: #08111f;
+  color: #e2e8f0;
+}
+
+.mwl-manager nav,
+.mwl-toolbar {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+.mwl-manager a { color: #78ead1; }
+.mwl-manager :is(h1, h2, h3) { margin-block: 0 1rem; }
+.mwl-manager h1 { margin-top: 1rem; }
+.mwl-main { border: 0; padding: 0; min-width: 0; }
+
+.mwl-manager section {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid #27364c;
+  border-radius: .65rem;
+  background: #101b2b;
+}
+
+.mwl-manager form {
+  margin-block: 1rem;
+  padding: .75rem;
+  border: 1px solid #384b63;
+  border-radius: .5rem;
+}
+
+.mwl-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+  margin-block: .75rem;
+}
+
+.mwl-manager label { display: grid; gap: .25rem; }
+.mwl-manager :is(input, select, button) {
+  padding: .5rem .7rem;
+  border: 1px solid #415977;
+  border-radius: .35rem;
+  background: #17263a;
+  color: inherit;
+  color-scheme: dark;
+}
+.mwl-manager button { cursor: pointer; }
+.mwl-manager button:hover:enabled { border-color: #78ead1; }
+.mwl-manager button:disabled { opacity: .55; }
+.mwl-manager :focus-visible { outline: 2px solid #78ead1; outline-offset: 2px; }
+.mwl-table { overflow-x: auto; }
+.mwl-table table { width: 100%; border-collapse: collapse; }
+.mwl-table :is(td, th) { padding: .65rem; border-bottom: 1px solid #27364c; text-align: left; vertical-align: top; }
+.mwl-manager small { display: block; color: #aec0d7; }
+.mwl-manager :is(.mwl-warning, [role="alert"]) { color: #ffcf89; }

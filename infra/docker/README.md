@@ -1,6 +1,6 @@
 # VisMed PACS dengan Docker Compose
 
-Compose menjalankan 7 container, yaitu `orthanc`, `ohif`, `ecg-forwarder`,
+Compose menjalankan 8 container, yaitu `postgres-pacs`, `orthanc`, `ohif`, `ecg-forwarder`,
 `backend-vismed`, `frontend`, `dicom-gateway` dan `ai-vision-service`.
 Gateway menjalankan MCP lewat stdio secara offline. Build memerlukan akses
 ke GitHub, registry image dan repositori paket.
@@ -123,7 +123,9 @@ berlaku.
 
 Untuk memvalidasi Compose tanpa membuka konfigurasi aktif, gunakan
 `docker compose --env-file <file-sintetis> config --no-env-resolution --quiet`
-dengan nilai uji nonrahasia untuk `ORTHANC_USERNAME` dan `ORTHANC_PASSWORD`.
+dengan nilai uji nonrahasia untuk `ORTHANC_USERNAME`, `ORTHANC_PASSWORD`,
+`POSTGRES_ADMIN_PASSWORD`, `ORTHANC_DB_PASSWORD`, dan `VISMED_APP_DB_PASSWORD`.
+Sertakan `VISMED_STUDY_HOOK_TOKEN` jika penyelesaian otomatis diaktifkan.
 Opsi `--no-env-resolution` mencegah pembacaan env file service ECG saat
 validasi.
 
@@ -143,13 +145,83 @@ alat tepercaya karena AET saja tidak membuktikan asal koneksi.
 - **Untuk penguncian Production** setelah seluruh alat terdaftar, ubah
   `"DicomCheckCalledAet": true`, `"DicomAlwaysAllowStore": false`, dan
   `"DicomAlwaysAllowFindWorklist": false`, lalu `docker compose restart orthanc`.
+  Cocokkan hostname/IP registry dengan alamat sumber yang terlihat pada Orthanc.
+  Aktifkan `DicomCheckModalityHost` setelah kesesuaian alamat dan NAT terverifikasi.
+  Dari jaringan uji, periksa C-ECHO, MWL C-FIND dan C-STORE untuk AET terdaftar.
+  Uji penolakan MWL C-FIND/C-STORE untuk AET asing dan asosiasi dengan called AET
+  yang salah. Izin C-ECHO untuk AET asing dikendalikan terpisah oleh
+  `DicomAlwaysAllowEcho`.
 
 ## 5. Verifikasi sintetis di VM Linux
 
 Dari root repo, jalankan `bash infra/docker/verify-synthetic.sh` sebagai UID
 1000 dengan Docker Compose v2 yang mendukung `--no-env-resolution` dan
-`--wait`, Python 3, serta OpenSSL. Skrip memvalidasi tujuh layanan, lalu
-membangun kedua image dan menjalankan Orthanc, gateway, dan Vision di
-proyek sementara tanpa port host. Ia memeriksa tool, health, MWL, video
-sintetis dan C-FIND. Direktori sementara berisi data sintetis dapat
+`--wait`, Python 3, serta OpenSSL. Skrip memvalidasi delapan layanan, lalu
+menjalankan PostgreSQL, Orthanc, backend, gateway, dan Vision di proyek
+sementara tanpa port host. Ia memeriksa tool, health, MWL, video sintetis,
+query MCP dan penyelesaian order setelah event `STABLE_STUDY`.
+Direktori sementara berisi data sintetis dapat
 dihapus setelah pengujian. Gunakan VM uji dengan akses build ke internet.
+
+## 6. PostgreSQL dan migrasi dari Tahap 1
+
+### Instalasi baru
+
+Isi `POSTGRES_DATA_DIR` dengan direktori persisten khusus PostgreSQL 16.
+Gunakan nilai berbeda untuk admin, role Orthanc, role backend, dan token webhook.
+Pada volume kosong, script init membuat `vismed_orthanc` dengan role
+`orthanc_user` dan `vismed_app` dengan role `vismed_app_user`. Port 5432 hanya
+tersedia di jaringan Compose. Orthanc memakai database pertama untuk indeks
+dan `ORTHANC_DB_DIR` untuk berkas. Backend menerapkan migrasi dan memakai
+database kedua untuk order, mapping, audit, observasi, pengguna, dan event.
+Perubahan variabel password pada volume yang sudah diinisialisasi memerlukan
+rotasi password role di PostgreSQL dan restart klien dengan nilai baru.
+Jika bootstrap berhenti di tengah, periksa role dan database yang telah terbentuk
+sebelum melanjutkan provisioning. Script init hanya berjalan pada direktori kosong.
+
+### Cutover dari SQLite dan store JSON
+
+1. Latih prosedur dengan studi dan order sintetis di proyek Compose terpisah.
+   Inventarisasikan StudyInstanceUID, jumlah studi/seri/instance, entri modalitas,
+   serta metadata dan label Orthanc yang dipakai instalasi. Jadwalkan jeda ingest
+   dan perubahan worklist untuk cutover yang disetujui.
+2. Saat layanan lama berhenti, buat backup konfigurasi, indeks SQLite dan berkas
+   DICOM di `ORTHANC_DB_DIR`, volume `backend-mwl-store`, serta direktori `.wl`.
+   Siapkan direktori storage Orthanc dan volume PostgreSQL baru untuk target.
+3. Salin studi dengan mekanisme replikasi Orthanc yang telah diuji pada salinan
+   sintetis. Jalur ekspor/impor DICOM merekonstruksi indeks dari berkas. Pulihkan
+   metadata aplikasi Orthanc, label, dan registry modalitas secara terpisah
+   sesuai kebutuhan. Cocokkan UID dan jumlah resource, lalu buka sampel studi
+   via DICOMweb sebelum membuka kembali jalur ingest.
+   [Panduan replikasi Orthanc](https://orthanc.uclouvain.be/book/users/replication.html)
+4. Pasang volume `backend-mwl-store` lama sebelum backend PostgreSQL pertama
+   dijalankan. Startup mengimpor `/app/tmp/mwl/worklist.json` di transaksi yang
+   sama dengan pencatatan migrasinya. Bandingkan order, mapping, audit, observasi,
+   serta pekerjaan pending dengan backup. Jika backend sudah diinisialisasi
+   tanpa volume lama, lakukan rehearsal ulang pada database target kosong atau
+   pulihkan dari backup yang sesuai sebelum cutover.
+5. Jika pemeriksaan gagal sebelum ingest dibuka, hentikan stack target dan
+   gunakan kembali konfigurasi, storage SQLite, volume JSON, serta worklist
+   lama. Jika target sudah menerima perubahan, rekonsiliasi studi dan order yang
+   masuk setelah cutover sebelum kembali ke stack lama. Backup PostgreSQL target
+   dan berkas DICOM dengan titik pemulihan yang konsisten.
+   [Panduan backup Orthanc](https://orthanc.uclouvain.be/book/users/backup.html)
+
+### Penyelesaian otomatis
+
+`VISMED_AUTO_COMPLETE=false` adalah default. Isi token webhook yang unik dan aktifkan setelah modalitas sintetis
+terbukti meneruskan UID worklist ke studi dan setelah menguji jeda transfer.
+`StableAge: 15` adalah waktu idle Orthanc. Studi tambahan masih dapat masuk
+setelah event. Untuk alur yang memerlukan konfirmasi operator, gunakan aksi
+Completed di Worklist Manager.
+
+Hook memindahkan pembacaan metadata dan HTTP ke worker. Worker menyimpan ID studi
+di spool `.vismed-study-events.sqlite` pada volume storage Orthanc hingga backend
+mengonfirmasi penerimaan. Event yang belum dipindahkan dari antrean memori ke spool
+dapat hilang jika proses berhenti mendadak. Tinjau log Orthanc dan rekonsiliasi
+secara manual jika antrean penuh atau pengiriman terputus sebelum disimpan.
+Backend menerima ID Orthanc, UID studi, dan accession opsional melalui
+`POST /pacs/internal/study-stable` dengan header `X-Vismed-Study-Token`, menjawab
+`202` setelah insert durabel, dan menjadwalkan ulang kegagalan gateway. Hanya order
+terjadwal dengan UID cocok dan accession konsisten yang dapat ditutup otomatis.
+Proxy browser memblokir webhook serta rute gateway untuk hapus file dan housekeeping.

@@ -17,7 +17,8 @@
     "http-errors": "~1.6.3",
     "jade": "^0.29.0",
     "morgan": "^1.10.1",
-    "multer": "^2.1.1"
+    "multer": "^2.1.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.11"

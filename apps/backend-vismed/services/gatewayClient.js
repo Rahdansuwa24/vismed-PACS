@@ -70,7 +70,21 @@ async function createMwlInGateway(payload, config = getConfig(), httpClient = ax
   const endpoint = requireEndpoint(config);
   const response = await httpClient.post(`${endpoint}/mwl-post`, payload, {
     headers: { "Content-Type": "application/json" },
+    timeout: 90000,
   });
+  return response.data;
+}
+
+async function deleteMwlInGateway(accessionNumber, config = getConfig(), httpClient = axios) {
+  const response = await httpClient.delete(`${requireEndpoint(config)}/mwl-file`, {
+    params: { accessionNumber },
+    timeout: 90000,
+  });
+  return response.data;
+}
+
+async function runMwlHousekeeping(config = getConfig(), httpClient = axios) {
+  const response = await httpClient.post(`${requireEndpoint(config)}/mwl-housekeeping`, {}, { timeout: 120000 });
   return response.data;
 }
 
@@ -97,6 +111,8 @@ module.exports = {
   OPTIONAL_VIDEO_METADATA_FIELDS,
   REQUIRED_VIDEO_METADATA_FIELDS,
   createMwlInGateway,
+  deleteMwlInGateway,
+  runMwlHousekeeping,
   fetchMwlFromGateway,
   forwardVideoToGateway,
   requestStudyAnalysis,

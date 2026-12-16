@@ -7,7 +7,9 @@ const cookieParser = require("cookie-parser");
 const logger = require("morgan");
 
 const { getConfig, validateConfig } = require("./config/env");
-const mwlRouter = require("./routes/mwl");
+const { createMwlRouter } = require("./routes/mwl");
+const { createStudyStableRouter } = require("./routes/studyStable");
+const { createWorklistRuntime } = require("./services/worklistRuntime");
 const pacsRouter = require("./routes/pacs");
 const ecgForwarderRouter = require("./routes/ecg-forwarder");
 const patientViewRouter = require("./routes/patient-view");
@@ -21,6 +23,8 @@ if (!configStatus.valid && process.env.NODE_ENV !== "test") {
 }
 
 const app = express();
+const worklist = createWorklistRuntime();
+app.locals.startWorklist = worklist.start;
 app.use(cors());
 
 app.use(logger("dev"));
@@ -33,7 +37,8 @@ app.use(
 );
 app.use(cookieParser());
 
-app.use("/mwl", mwlRouter);
+app.use("/mwl", createMwlRouter({ manager: { lifecycle: worklist.lifecycle } }));
+app.use("/pacs/internal", createStudyStableRouter(worklist));
 app.use("/pacs", pacsRouter);
 app.use("/pacs", ecgForwarderRouter);
 app.use("/pacs", patientViewRouter);

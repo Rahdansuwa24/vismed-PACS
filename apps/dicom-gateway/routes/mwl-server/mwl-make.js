@@ -5,6 +5,7 @@ const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { resolveWorklistDir } = require("./worklist-dir");
+const { examineAccession, readDataset } = require("./worklist-files");
 
 function cleanDicomValue(value) {
   return String(value ?? "")
@@ -13,13 +14,11 @@ function cleanDicomValue(value) {
     .trim();
 }
 
-function safeFileSegment(value) {
-  return String(value ?? "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
-}
-
 function formatDate(value, fieldName) {
   const date = String(value || "").replaceAll("-", "");
-  if (!/^\d{8}$/.test(date)) {
+  const iso = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`;
+  const parsed = new Date(iso);
+  if (!/^\d{8}$/.test(date) || !Number.isFinite(+parsed) || !parsed.toISOString().startsWith(iso)) {
     const error = new Error(`${fieldName} harus berformat YYYYMMDD atau YYYY-MM-DD`);
     error.statusCode = 400;
     throw error;
@@ -47,7 +46,7 @@ function formatName(value) {
   return cleanDicomValue(value).replace(/\s+/g, "^");
 }
 
-function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {}) {
+function createMwlMakeRouter({ runCommand = spawnSync, readCommand = runCommand, env = process.env, now = Date.now } = {}) {
   const router = express.Router();
 
   router.post("/mwl-post", (req, res) => {
@@ -56,7 +55,6 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
     const tempRoot = env.MWL_TEMP_DIR || os.tmpdir();
     const dump2dcmPath = env.DUMP2DCM_PATH || "dump2dcm";
     const accession = cleanDicomValue(data.accessionNumber);
-    const fileName = `mwl-${safeFileSegment(accession) || `generated-${Date.now()}`}`;
     let tempDirectory;
     let temporaryWorklistPath;
 
@@ -76,11 +74,17 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
       }
 
       fs.mkdirSync(worklistDir, { recursive: true });
+      const files = examineAccession(worklistDir, accession, env, readCommand);
+      const uid = files.existingUid || data.studyInstanceUid ||
+        `2.25.${BigInt(`0x${randomUUID().replaceAll("-", "")}`)}`;
+      if (typeof uid !== "string" || uid.length > 64 ||
+          !/^(?:[01]\.(?:[0-9]|[1-3][0-9])|2\.(?:0|[1-9]\d*))(?:\.(?:0|[1-9]\d*))*$/.test(uid)) {
+        return res.status(400).json({ error: "StudyInstanceUID tidak valid" });
+      }
       fs.mkdirSync(tempRoot, { recursive: true });
       tempDirectory = fs.mkdtempSync(path.join(tempRoot, "vismed-mwl-"));
-      const txtPath = path.join(tempDirectory, `${fileName}.txt`);
+      const txtPath = path.join(tempDirectory, "worklist.txt");
       temporaryWorklistPath = path.join(worklistDir, randomUUID() + ".tmp");
-      const outputWorklistPath = path.join(worklistDir, `${fileName}.wl`);
       const patientName = formatName(data.patientName);
       const radiologist = formatName(data.radiologist || "DOC^TEST");
       const room = cleanDicomValue(data.room || "ROOM1");
@@ -96,6 +100,7 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
 (0010,0020) LO [${cleanDicomValue(data.patientID)}]
 (0010,0030) DA [${formatDate(data.birthDate, "birthDate")}]
 (0010,0040) CS [${cleanDicomValue(data.sex || "M")}]
+(0020,000D) UI [${uid}]
 (0032,1060) LO [${procedure}]
 (0040,0100) SQ
   (fffe,e000)
@@ -106,7 +111,7 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
     (0040,0006) PN [${radiologist}]
     (0040,0010) LO [${room}]
     (0040,0007) LO [${procedure}]
-    (0040,0009) SH [SPS${Date.now()}]
+    (0040,0009) SH [SPS${uid.replaceAll(".", "").slice(-13)}]
   (fffe,e00d)
 (fffe,e0dd)
 `;
@@ -126,13 +131,14 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
         });
       }
 
-      fs.renameSync(temporaryWorklistPath, outputWorklistPath);
+      fs.renameSync(temporaryWorklistPath, files.canonical);
       temporaryWorklistPath = null;
-      return res.json({ status: "OK", file: outputWorklistPath });
+      if (files.matchedLegacy) fs.rmSync(files.matchedLegacy, { force: true });
+      return res.json({ status: "OK", file: files.canonical, studyInstanceUid: uid });
     } catch (error) {
       console.error("MWL creation failed:", error.message);
       return res.status(error.statusCode || 500).json({
-        error: error.statusCode === 400 ? error.message : "Gagal membuat MWL",
+        error: error.statusCode ? error.message : "Gagal membuat MWL",
         detail: error.message,
       });
     } finally {
@@ -150,6 +156,49 @@ function createMwlMakeRouter({ runCommand = spawnSync, env = process.env } = {})
           console.error("Unable to remove temporary MWL files:", error.message);
         }
       }
+    }
+  });
+
+  router.delete("/mwl-file", (req, res) => {
+    const accession = cleanDicomValue(req.query.accessionNumber);
+    if (!accession) return res.status(400).json({ error: "Accession Number wajib diisi" });
+    try {
+      const { matchedCanonical, matchedLegacy } = examineAccession(resolveWorklistDir(env), accession, env, readCommand);
+      for (const file of [matchedLegacy, matchedCanonical]) {
+        if (file) fs.rmSync(file, { force: true });
+      }
+      return res.json({ status: "OK" });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ error: error.message });
+    }
+  });
+
+  router.post("/mwl-housekeeping", (req, res) => {
+    // Use the end of the local scheduled day, with a 48-hour grace period.
+    const cutoff = now() - 48 * 60 * 60 * 1000;
+    const directory = resolveWorklistDir(env);
+    let removed = 0;
+    let failed = 0;
+    try {
+      fs.mkdirSync(directory, { recursive: true });
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith(".wl")) continue;
+        const file = path.join(directory, entry.name);
+        try {
+          const data = readDataset(file, env, readCommand);
+          const date = formatDate(data["00400100"]?.Value?.[0]?.["00400002"]?.Value?.[0], "scheduleDate");
+          const endOfDay = Date.parse(`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}T23:59:59.999+07:00`);
+          if (endOfDay < cutoff) {
+            fs.unlinkSync(file);
+            removed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+      return res.status(failed ? 502 : 200).json({ removed, failed });
+    } catch {
+      return res.status(500).json({ error: "Housekeeping MWL gagal", removed, failed });
     }
   });
 

@@ -64,6 +64,7 @@ function createMwlReadRouter({
           date: formatDate(getSpsValue(data, "00400002")),
           time: formatTime(getSpsValue(data, "00400003")),
           accessionNumber: getValue(data, "00080050"),
+          studyInstanceUid: getValue(data, "0020000D"),
           sex: getValue(data, "00100040"),
           dob: formatDate(getValue(data, "00100030")),
           aet: getSpsValue(data, "00400001"),
