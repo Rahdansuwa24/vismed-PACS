@@ -3,6 +3,15 @@ const router = express.Router();
 
 const { callDicomTool, listTools } = require("../../services/dicomMcpClient");
 
+const ALLOWED_DICOM_MCP_TOOLS = new Set([
+  "verify_connection",
+  "query_patients",
+  "query_studies",
+  "query_series",
+  "query_instances",
+  "extract_pdf_text_from_dicom",
+]);
+
 router.get("/health", function (req, res) {
   res.json({
     status: "ok",
@@ -62,13 +71,22 @@ router.get("/studies", async function (req, res) {
 
 router.post("/tool", async function (req, res) {
   try {
-    const { name, args = {} } = req.body;
+    const { name, args = {} } = req.body || {};
 
-    if (!name) {
+    if (!name || typeof name !== "string" || !name.trim()) {
       return res.status(400).json({ error: "Tool name wajib diisi" });
     }
 
-    const result = await callDicomTool(name, args);
+    const normalizedName = name.trim();
+    if (!ALLOWED_DICOM_MCP_TOOLS.has(normalizedName)) {
+      return res.status(403).json({
+        error: `Tool "${normalizedName}" tidak diizinkan pada endpoint ini (read-only allowlist).`,
+      });
+    }
+
+    const safeArgs =
+      args && typeof args === "object" && !Array.isArray(args) ? args : {};
+    const result = await callDicomTool(normalizedName, safeArgs);
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
