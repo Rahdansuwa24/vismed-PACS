@@ -58,6 +58,7 @@ app.get("/ohif/app-config.js", clinical, async (req, res, next) => {
     const file = process.env.VISMED_OHIF_CONFIG_FILE || path.resolve(__dirname, "../../infra/docker/ohif/app-config.js");
     const source = await readFile(file, "utf8");
     const write = req.user.role === "RADIOGRAPHER";
+    res.set("Cache-Control", "no-cache, no-store, must-revalidate");
     res.type("application/javascript").send(`${source}\nwindow.config.dataSources[0].configuration.dicomUploadEnabled = ${write};\nwindow.config.dataSources[0].configuration.supportsReject = ${write};\n`);
   } catch (error) {
     next(error);

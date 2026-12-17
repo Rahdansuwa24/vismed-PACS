@@ -54,4 +54,4 @@ Satu halaman gerbang satu-layar yang selaras dengan identitas **Visual Medical**
 
 ## Accessibility & Inclusion
 
-- Kontras teks minimal 4.5:1, skip-link ke konten utama, focus ring keyboard yang jelas, serta penghormatan terhadap `prefers-reduced-motion`.
+- Menjamin keterbacaan dengan rasio kontras teks minimal 4.5:1, menyediakan tautan lewati (skip-link) langsung ke konten utama, menampilkan indikator focus ring keyboard yang tampak jelas, serta mematuhi preferensi sistem `prefers-reduced-motion`.

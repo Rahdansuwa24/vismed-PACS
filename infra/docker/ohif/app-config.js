@@ -1,13 +1,8 @@
 window.config = {
   routerBasename: "/ohif/",
   showStudyList: true,
-  extensions: [
-    "@ohif/extension-default",
-    "@ohif/extension-cornerstone",
-    "@ohif/extension-dicom-video",
-    "@ohif/extension-dicom-pdf",
-  ],
-  modes: ["@ohif/mode-basic"],
+  extensions: [],
+  modes: [],
   customizationService: {
     global: [
       '@ohif/extension-default.customizationModule.theme',
