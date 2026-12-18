@@ -5,8 +5,8 @@ const {
   OPTIONAL_VIDEO_METADATA_FIELDS,
   REQUIRED_VIDEO_METADATA_FIELDS,
   forwardVideoToGateway,
-} = require("../services/gatewayClient");
-const { listStudies } = require("../services/orthancClient");
+} = require("../services/integrations/gatewayClient");
+const { listStudies } = require("../services/integrations/orthancClient");
 const { getBodyValue, sendUpstreamError } = require("../utils/requestHelpers");
 
 function getUploadMetadata(body) {

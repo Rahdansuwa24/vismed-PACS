@@ -11,7 +11,7 @@ const path = require("node:path");
 const { getConfig, validateConfig } = require("./config/env");
 const { createMwlRouter } = require("./routes/mwl");
 const { createStudyStableRouter } = require("./routes/studyStable");
-const { createWorklistRuntime } = require("./services/worklistRuntime");
+const { createWorklistRuntime } = require("./services/worklist/worklistRuntime");
 const pacsRouter = require("./routes/pacs");
 const ecgForwarderRouter = require("./routes/ecg-forwarder");
 const { createAuth } = require("./services/auth");
@@ -58,6 +58,7 @@ app.get("/ohif/app-config.js", clinical, async (req, res, next) => {
     const file = process.env.VISMED_OHIF_CONFIG_FILE || path.resolve(__dirname, "../../infra/docker/ohif/app-config.js");
     const source = await readFile(file, "utf8");
     const write = req.user.role === "RADIOGRAPHER";
+    res.set("Cache-Control", "no-cache, no-store, must-revalidate");
     res.type("application/javascript").send(`${source}\nwindow.config.dataSources[0].configuration.dicomUploadEnabled = ${write};\nwindow.config.dataSources[0].configuration.supportsReject = ${write};\n`);
   } catch (error) {
     next(error);

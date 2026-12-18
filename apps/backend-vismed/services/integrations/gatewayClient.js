@@ -1,7 +1,7 @@
 const fs = require("fs");
 const axios = require("axios");
 const FormData = require("form-data");
-const { getConfig, requireEndpoint } = require("../config/env");
+const { getConfig, requireEndpoint } = require("../../config/env");
 
 const REQUIRED_VIDEO_METADATA_FIELDS = [
   "patientID",

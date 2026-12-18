@@ -2,7 +2,7 @@ const express = require("express");
 const axios = require("axios");
 const { getConfig, requireEndpoint } = require("../config/env");
 const { isUid } = require("./dicomweb");
-const { hasUniqueStudy } = require("../services/orthancClient");
+const { hasUniqueStudy } = require("../services/integrations/orthancClient");
 
 const ORTHANC_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{8}){4}$/i;
 

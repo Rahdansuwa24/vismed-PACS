@@ -2,8 +2,8 @@ const { getConfig, requireEndpoint } = require("../config/env");
 const {
   createMwlInGateway,
   fetchMwlFromGateway,
-} = require("../services/gatewayClient");
-const { createSimDbClient } = require("../services/simDb");
+} = require("../services/integrations/gatewayClient");
+const { createSimDbClient } = require("../services/worklist/simDb");
 const { getBodyValue, sendUpstreamError } = require("../utils/requestHelpers");
 
 const ALLOWED_MODALITIES = new Set(["CT", "MR", "ES", "CR", "XC", "XR", "US", "DX"]);

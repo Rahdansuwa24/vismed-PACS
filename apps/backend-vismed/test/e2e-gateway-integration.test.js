@@ -263,11 +263,11 @@ test("E2E Endoskopi: backend -> gateway -> real make_video_dicom.py -> mock Orth
 });
 
 test("E2E Worklist & MWL: legacy routes and the synthetic managed order lifecycle", async (t) => {
-  const { createWorklistLifecycle } = require("../services/worklistLifecycle");
-  const { createWorklistStore } = require("../services/worklistStore");
-  const { createMwlInGateway, deleteMwlInGateway, runMwlHousekeeping } = require("../services/gatewayClient");
+  const { createWorklistLifecycle } = require("../services/worklist/worklistLifecycle");
+  const { createWorklistStore } = require("../services/worklist/worklistStore");
+  const { createMwlInGateway, deleteMwlInGateway, runMwlHousekeeping } = require("../services/integrations/gatewayClient");
   const { createStudyStableRouter } = require("../routes/studyStable");
-  const { createStudyStableEvents } = require("../services/studyStableEvents");
+  const { createStudyStableEvents } = require("../services/worklist/studyStableEvents");
   const worklistDir = fs.mkdtempSync(path.join(os.tmpdir(), "vismed-e2e-wl-"));
   const mwlTempDir = fs.mkdtempSync(path.join(os.tmpdir(), "vismed-e2e-wl-tmp-"));
   const storeDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "vismed-e2e-mwl-store-"));

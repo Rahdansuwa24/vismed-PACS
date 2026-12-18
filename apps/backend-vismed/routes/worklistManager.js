@@ -2,7 +2,7 @@ const express = require("express");
 const axios = require("axios");
 const { getConfig } = require("../config/env");
 const { sendUpstreamError, getBodyValue } = require("../utils/requestHelpers");
-const { createWorklistLifecycle } = require("../services/worklistLifecycle");
+const { createWorklistLifecycle } = require("../services/worklist/worklistLifecycle");
 
 async function echoModality(target, config = getConfig()) {
   await axios.post(`${config.orthancUrl}/modalities/${encodeURIComponent(target)}/echo`,

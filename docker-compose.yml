@@ -57,7 +57,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ${OHIF_BUILD_DIR:-/var/www/html/ohif}:/usr/share/nginx/html/ohif:ro
-      - ./infra/docker/ohif/app-config.js:/usr/share/nginx/html/ohif/app-config.js:ro
+      - ${OHIF_APP_CONFIG_FILE:-./infra/docker/ohif/app-config.js}:/usr/share/nginx/html/ohif/app-config.js:ro
       - ${OHIF_PATIENT_BUILD_DIR:-/var/www/html/ohif-patient}:/usr/share/nginx/html/ohif-patient:ro
       - ./infra/docker/ohif/patient-app-config.js:/usr/share/nginx/html/ohif-patient/app-config.js:ro
       - ./infra/docker/ohif/nginx.conf:/etc/nginx/conf.d/default.conf:ro
@@ -175,7 +175,11 @@ services:
       DICOM_EXTRACTOR_URL: http://dicom-gateway:4000/api/decode-dicom
       DICOM_ANALYSIS_URL: http://dicom-gateway:4000/api/decode-dicom/study-analysis
       DICOM_BRIDGE_URL: http://dicom-gateway:4000/dicom-mcp
-      OLLAMA_HOST: http://dicom-gateway:4000/api/ollama
+      AI_CHAT_BASE_URL: ${AI_CHAT_BASE_URL:-}
+      AI_CHAT_API_KEY: ${AI_CHAT_API_KEY:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
+      AI_CHAT_FALLBACK_MODEL: ${AI_CHAT_FALLBACK_MODEL:-}
+      AI_CHAT_TIMEOUT_MS: ${AI_CHAT_TIMEOUT_MS:-}
       VISMED_AI_URL: http://backend-vismed:3000/ai/dicom-analysis
       REQUEST_BODY_LIMIT: ${REQUEST_BODY_LIMIT:-50mb}
       MAX_VIDEO_UPLOAD_BYTES: ${MAX_VIDEO_UPLOAD_BYTES:-524288000}
@@ -200,7 +204,7 @@ services:
     volumes:
       - backend-ecg-logs:/app/tmp/ecg
       - backend-mwl-store:/app/tmp/mwl:ro
-      - ./infra/docker/ohif/app-config.js:/app/ohif-app-config.js:ro
+      - ${OHIF_APP_CONFIG_FILE:-./infra/docker/ohif/app-config.js}:/app/ohif-app-config.js:ro
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 30s

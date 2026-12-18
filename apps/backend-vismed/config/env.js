@@ -8,6 +8,17 @@ function trimTrailingSlash(value) {
   return String(value || "").trim().replace(/\/+$/, "");
 }
 
+function getAiChatConfig(env = process.env) {
+  const timeout = Number(env.AI_CHAT_TIMEOUT_MS);
+  return {
+    baseUrl: trimTrailingSlash(env.AI_CHAT_BASE_URL),
+    apiKey: (env.AI_CHAT_API_KEY || "").trim(),
+    model: (env.AI_CHAT_MODEL || "").trim(),
+    fallbackModel: (env.AI_CHAT_FALLBACK_MODEL || "").trim(),
+    timeout: Number.isSafeInteger(timeout) && timeout > 0 && timeout <= 2147483647 ? timeout : 120000,
+  };
+}
+
 function getConfig(env = process.env) {
   const parsedMaxBytes = Number(env.MAX_VIDEO_UPLOAD_BYTES);
   const parsedHeartbeatTimeout = Number(env.ECG_HEARTBEAT_TIMEOUT_MS);
@@ -83,8 +94,10 @@ function requirePacsUrl(config = getConfig()) {
 }
 
 module.exports = {
+  trimTrailingSlash,
   DEFAULT_ECG_HEARTBEAT_TIMEOUT_MS,
   DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
+  getAiChatConfig,
   getConfig,
   requireEndpoint,
   requirePacsUrl,

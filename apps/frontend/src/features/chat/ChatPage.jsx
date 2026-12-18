@@ -26,6 +26,33 @@ const suggestionTemplates = [
     { label: "Cari Rekam Medis", text: "cari rekam medis pasien " }
 ];
 
+function FilePreview({ file, className }) {
+    const img = useRef(null);
+    useEffect(() => {
+        const url = URL.createObjectURL(file);
+        img.current.src = url;
+        return () => URL.revokeObjectURL(url);
+    }, [file]);
+    return <img ref={img} className={className} alt="" />;
+}
+
+async function postChat({ prompt, history, model, files, domain, signal }) {
+    let body = { prompt, history, model };
+    if (files.length) {
+        body = new FormData();
+        body.append("prompt", prompt);
+        body.append("history", JSON.stringify(history));
+        body.append("model", model);
+        if (domain) body.append("domain", domain);
+        files.forEach(file => body.append("files", file.raw));
+    }
+    const { data } = await axios.post("/ai/chatbot", body, { signal });
+    return { role: "ai", text: data.response, candidates: data.candidates,
+        disambiguationRequired: data.disambiguationRequired };
+}
+
+const emptyMessages = [];
+
 export default function ChatPage() {
     const navigate = useNavigate();
     const fileInputRef = useRef(null);
@@ -37,7 +64,12 @@ export default function ChatPage() {
     const [files, setFiles] = useState([]);
     const [message, setMessage] = useState("");
     const [showUpload, setShowUpload] = useState(false);
-    const [loading, setLoading] = useState(false);
+    const [pendingChat, setPendingChat] = useState(null);
+    const loading = pendingChat !== null;
+    const request = useRef(null);
+    const statusRequest = useRef(null);
+    const [selectedModel, setSelectedModel] = useState("");
+    const [uploadError, setUploadError] = useState("");
     const [selectedDomain, setSelectedDomain] = useState("");
     const { theme } = useTheme();
     const [aiStatus, setAiStatus] = useState({
@@ -50,51 +82,32 @@ export default function ChatPage() {
 
     // State untuk history sidebar
     const [chats, setChats] = useState(() => {
-        const saved = localStorage.getItem("chat_history");
-        return saved ? JSON.parse(saved) : [];
+        try {
+            const saved = JSON.parse(localStorage.getItem("chat_history"));
+            return Array.isArray(saved) ? saved.filter(chat => Array.isArray(chat?.messages)) : [];
+        } catch { return []; }
     });
-    const [activeChatId, setActiveChatId] = useState(() => {
-        const saved = localStorage.getItem("chat_history");
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            return parsed.length > 0 ? parsed[0].id : null;
-        }
-        return null;
-    });
-    const [messages, setMessages] = useState(() => {
-        const saved = localStorage.getItem("chat_history");
-        if (saved) {
-            const parsed = JSON.parse(saved);
-            return parsed.length > 0 ? parsed[0].messages : [];
-        }
-        return [];
-    });
+    const [activeChatId, setActiveChatId] = useState(chats[0]?.id ?? null);
+    const messages = chats.find(chat => chat.id === activeChatId)?.messages ?? emptyMessages;
+    const model = aiStatus.models?.includes(selectedModel) ? selectedModel : aiStatus.model;
+    const canSend = aiStatus.modelReady && !loading;
 
     // -------------------------------------------------------------------------
     // Event Handlers
     // -------------------------------------------------------------------------
 
     const handleUpload = (event) => {
-        const selectedFiles = Array.from(event.target.files || []);
-
-        const mappedFiles = selectedFiles.map((file) => {
-            const isImage = file.type.startsWith("image/");
-            return {
-                name: file.name,
-                size: `${(file.size / 1024).toFixed(1)} KB`,
-                preview: isImage ? URL.createObjectURL(file) : null,
-                raw: file,
-                isImage,
-            };
-        });
-
-        setFiles((prev) => [...prev, ...mappedFiles]);
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file) return;
+        if (file.size > 16 * 1024 * 1024 || !/\.(dcm|png|jpe?g)$/i.test(file.name)) {
+            setUploadError("Pilih berkas DICOM, PNG, atau JPEG hingga 16 MiB.");
+            return;
+        }
+        setUploadError("");
+        setFiles([{ name: file.name, raw: file, size: (file.size / 1024).toFixed(1) + " KB",
+            isImage: file.type.startsWith("image/") }]);
         setSelectedDomain("");
-        event.target.value = null;
-    };
-
-    const removeFile = (index) => {
-        setFiles((prev) => prev.filter((_, i) => i !== index));
     };
 
     const handleInput = (e) => {
@@ -134,114 +147,46 @@ export default function ChatPage() {
         );
     };
 
-    const sendMessage = async () => {
-        if ((!message.trim() && files.length === 0) || loading) return;
+    const sendMessage = async (candidate) => {
+        const attachments = candidate ? [] : files;
+        const prompt = candidate
+            ? `analisis hasil pemeriksaan dengan orthancStudyId ${candidate.orthancStudyId}`
+            : message.trim() || (attachments.length ? "Analisis berkas terlampir." : "");
+        if (!canSend || request.current || !prompt) return;
 
-        let chatId = activeChatId;
-
-        // Auto create chat
-        if (!chatId) {
-            const newChat = {
-                id: Date.now(),
-                title: "New Chat",
-                messages: [],
-                createdAt: new Date(),
-            };
-
-            setChats((prev) => [newChat, ...prev]);
-            setActiveChatId(newChat.id);
-            chatId = newChat.id;
+        const chatId = activeChatId ?? Date.now();
+        if (!activeChatId) {
+            setChats(prev => [{ id: chatId, title: "New Chat", messages: [] }, ...prev]);
+            setActiveChatId(chatId);
         }
-
-        const userPrompt = message;
-        const currentFiles = [...files];
-        const fileNames = currentFiles.map(f => f.name).join(", ");
-
-        const userMsg = {
-            role: "user",
-            text: userPrompt,
-            files: currentFiles,
-        };
-
-        // Update message + chat
-        const updatedMessages = [...messages, userMsg];
-        setMessages(updatedMessages);
-        updateChatMessages(chatId, updatedMessages);
-
-        setMessage("");
-        setFiles([]);
-        setLoading(true);
-
-        try {
-            let response;
-            if (currentFiles.length > 0) {
-                const formData = new FormData();
-                formData.append("prompt", userPrompt + (fileNames ? ` [FILES: ${fileNames}]` : ""));
-                if (selectedDomain) formData.append("domain", selectedDomain);
-                currentFiles.forEach((file) => {
-                    formData.append("files", file.raw);
-                });
-                response = await axios.post("/ai/chatbot", formData, {
-                    headers: { "Content-Type": "multipart/form-data" }
-                });
-            } else {
-                const history = messages.slice(-6).map(m => ({
-                    role: m.role === "user" ? "user" : "assistant",
-                    content: m.text || "",
-                }));
-                response = await axios.post("/ai/chatbot", {
-                    prompt: userPrompt,
-                    history,
-                });
-            }
-
-            const aiMsg = {
-                role: "ai",
-                text: response.data.response || "Tidak ada response dari AI.",
-                candidates: response.data.candidates || null,
-                disambiguationRequired: response.data.disambiguationRequired || false,
-            };
-
-            setMessages((prev) => {
-                const updated = [...prev, aiMsg];
-
-                setChats((prevChats) =>
-                    prevChats.map((chat) =>
-                        chat.id === chatId
-                            ? { ...chat, messages: updated }
-                            : chat
-                    )
-                );
-
-                return updated;
-            });
+        const userMsg = { role: "user", text: prompt, files: attachments };
+        const updated = [...messages, userMsg];
+        updateChatMessages(chatId, updated);
+        const controller = new AbortController();
+        request.current = controller;
+        setPendingChat(chatId);
+        if (!candidate) {
+            setMessage("");
+            setFiles([]);
             setSelectedDomain("");
-
+            setUploadError("");
+        }
+        try {
+            const history = messages.slice(-6).map(m => ({
+                role: m.role === "user" ? "user" : "assistant", content: m.text || "",
+            }));
+            const reply = await postChat({ prompt, history, model, files: attachments,
+                domain: selectedDomain, signal: controller.signal });
+            updateChatMessages(chatId, [...updated, reply]);
         } catch (err) {
-            console.error("AI ERROR:", err);
-            checkAiStatus();
-            const aiMsg = {
-                role: "ai",
-                text:
-                    err.response?.data?.error ||
-                    "Layanan AI sedang tidak tersedia. Silakan coba lagi nanti.",
-            };
-
-            setMessages((prev) => {
-                const updated = [...prev, aiMsg];
-
-                setChats((prevChats) =>
-                    prevChats.map((chat) =>
-                        chat.id === chatId
-                            ? { ...chat, messages: updated }
-                            : chat
-                    )
-                );
-
-                return updated;
-            });
+            if (!controller.signal.aborted) {
+                updateChatMessages(chatId, [...updated, { role: "ai",
+                    text: err.response?.data?.error || "Layanan AI sedang tidak tersedia.",
+                }]);
+            }
         } finally {
-            setLoading(false);
+            request.current = null;
+            if (!controller.signal.aborted) setPendingChat(null);
         }
     };
 
@@ -306,65 +251,11 @@ export default function ChatPage() {
     };
 
     // Handle clicking a study candidate button
-    const handleSelectCandidate = async (candidate) => {
-        const studyPrompt = `analisis hasil pemeriksaan dengan orthancStudyId ${candidate.orthancStudyId}`;
-        const chatId = activeChatId;
-        if (!chatId) return;
-
-        const userMsg = { role: "user", text: studyPrompt, files: [] };
-        const newMessages = [...messages, userMsg];
-        setMessages(newMessages);
-        setLoading(true);
-
-        try {
-            const history = messages.slice(-6).map(m => ({
-                role: m.role === "user" ? "user" : "assistant",
-                content: m.text || "",
-            }));
-            const response = await axios.post("/ai/chatbot", { prompt: studyPrompt, history });
-            const aiMsg = {
-                role: "ai",
-                text: response.data.response || "Tidak ada response dari AI.",
-                candidates: response.data.candidates || null,
-                disambiguationRequired: response.data.disambiguationRequired || false,
-            };
-            setMessages((prev) => {
-                const updated = [...prev, aiMsg];
-                setChats((prevChats) =>
-                    prevChats.map((chat) =>
-                        chat.id === chatId ? { ...chat, messages: updated } : chat
-                    )
-                );
-                return updated;
-            });
-        } catch (err) {
-            checkAiStatus();
-            const aiMsg = {
-                role: "ai",
-                text: err.response?.data?.error || "Layanan AI sedang tidak tersedia.",
-            };
-            setMessages((prev) => {
-                const updated = [...prev, aiMsg];
-                setChats((prevChats) =>
-                    prevChats.map((chat) =>
-                        chat.id === chatId ? { ...chat, messages: updated } : chat
-                    )
-                );
-                return updated;
-            });
-        } finally {
-            setLoading(false);
-        }
-    };
-
     const handleSuggestionClick = (text) => {
         setMessage(text);
         const textarea = document.querySelector(".chatx-input");
         if (textarea) {
             textarea.focus();
-            setTimeout(() => {
-                textarea.selectionStart = textarea.selectionEnd = text.length;
-            }, 0);
         }
     };
 
@@ -381,10 +272,8 @@ export default function ChatPage() {
         if (chatId === activeChatId) {
             if (updatedChats.length > 0) {
                 setActiveChatId(updatedChats[0].id);
-                setMessages(updatedChats[0].messages);
             } else {
                 setActiveChatId(null);
-                setMessages([]);
             }
         }
     };
@@ -397,15 +286,19 @@ export default function ChatPage() {
         chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [messages, loading]);
 
-    const checkAiStatus = useCallback(async (signal) => {
+    const checkAiStatus = useCallback(async () => {
+        statusRequest.current?.abort();
+        const controller = new AbortController();
+        statusRequest.current = controller;
         try {
             const response = await axios.get("/ai/status", {
-                signal,
+                signal: controller.signal,
                 timeout: 5000,
             });
             const data = response.data || {};
             setAiStatus({
                 status: data.status === "active" ? "active" : "offline",
+                models: data.models || [],
                 model: data.model || "",
                 modelReady: Boolean(data.modelReady),
                 checkedAt: data.checkedAt || new Date().toISOString(),
@@ -425,11 +318,9 @@ export default function ChatPage() {
 
     useEffect(() => {
         let active = true;
-        const controller = new AbortController();
-
         const refreshStatus = () => {
             if (!active) return;
-            checkAiStatus(controller.signal);
+            checkAiStatus();
         };
 
         refreshStatus();
@@ -450,7 +341,8 @@ export default function ChatPage() {
 
         return () => {
             active = false;
-            controller.abort();
+            statusRequest.current?.abort();
+            request.current?.abort();
             clearInterval(timer);
             document.removeEventListener("visibilitychange", handleVisibilityChange);
         };
@@ -471,18 +363,8 @@ export default function ChatPage() {
 
     // Save chat to localStorage
     useEffect(() => {
-        localStorage.setItem("chat_history", JSON.stringify(chats));
+        localStorage.setItem("chat_history", JSON.stringify(chats, (key, value) => ["raw", "preview"].includes(key) ? undefined : value));
     }, [chats]);
-
-    // Update messages when switching chats
-    useEffect(() => {
-        if (!activeChatId) return;
-
-        const activeChat = chats.find(c => c.id === activeChatId);
-        if (activeChat) {
-            setMessages(activeChat.messages);
-        }
-    }, [activeChatId, chats]);
 
     // -------------------------------------------------------------------------
     // Render
@@ -504,7 +386,6 @@ export default function ChatPage() {
 
                         setChats((prev) => [newChat, ...prev]);
                         setActiveChatId(newChat.id);
-                        setMessages([]);
                     }}
                 >
                     + New Chat
@@ -518,7 +399,6 @@ export default function ChatPage() {
                                 }`}
                             onClick={() => {
                                 setActiveChatId(chat.id);
-                                setMessages(chat.messages);
                             }}
                         >
                             <div className="chatx-history-content">
@@ -558,26 +438,33 @@ export default function ChatPage() {
                         <img src={logo} className="chatx-logo-img" alt="logo" />
                         <span className="chatx-logo-text">VisMed Ai</span>
                     </div>
+                    {aiStatus.models?.length > 1 && (
+                        <label className="chatx-model">Model
+                            <select value={model} disabled={loading} onChange={e => setSelectedModel(e.target.value)}>
+                                {aiStatus.models.map(name => <option key={name}>{name}</option>)}
+                            </select>
+                        </label>
+                    )}
                     <button
                         type="button"
                         className={`chatx-status ${aiStatus.status}`}
                         onClick={() => checkAiStatus()}
                         title={
                             aiStatus.status === "active"
-                                ? `AI Online · Model: ${aiStatus.model || "MedGemma"}${aiStatus.checkedAt ? ` · Dicek ${new Date(aiStatus.checkedAt).toLocaleTimeString("id-ID")}` : ""} (Klik untuk cek ulang)`
+                                ? `Konfigurasi siap · Model: ${model}${aiStatus.checkedAt ? ` · Dicek ${new Date(aiStatus.checkedAt).toLocaleTimeString("id-ID")}` : ""} (Klik untuk cek ulang)`
                                 : aiStatus.status === "checking"
                                     ? "Memeriksa koneksi layanan AI..."
-                                    : `AI Offline${aiStatus.error ? ` · ${aiStatus.error}` : ""} (Klik untuk cek ulang)`
+                                    : `AI belum siap${aiStatus.error ? ` · ${aiStatus.error}` : ""} (Klik untuk cek ulang)`
                         }
                         aria-live="polite"
                     >
                         <span className="chatx-status-pulse" aria-hidden="true"></span>
                         <span>
                             {aiStatus.status === "active"
-                                ? "Online"
+                                ? "Siap"
                                 : aiStatus.status === "checking"
                                     ? "Checking..."
-                                    : "Offline"}
+                                    : "Belum siap"}
                         </span>
                     </button>
                 </header>
@@ -651,8 +538,8 @@ export default function ChatPage() {
                                                     <button
                                                         key={ci}
                                                         className="chatx-candidate-btn"
-                                                        onClick={() => handleSelectCandidate(c)}
-                                                        disabled={loading}
+                                                        onClick={() => sendMessage(c)}
+                                                        disabled={!canSend}
                                                     >
                                                         <Stethoscope size={14} />
                                                         <span>
@@ -670,8 +557,7 @@ export default function ChatPage() {
                                                     <button
                                                         className="chatx-showmore-btn"
                                                         onClick={() => {
-                                                            msg.expanded = !msg.expanded;
-                                                            setMessages([...messages]);
+                                                            updateChatMessages(activeChatId, messages.map((item, i) => i === index ? { ...item, expanded: !item.expanded } : item));
                                                         }}
                                                     >
                                                         {msg.expanded ? "Tampilkan Lebih Sedikit" : `Tampilkan Lebih Banyak (${msg.candidates.length - 3} lagi)`}
@@ -683,11 +569,10 @@ export default function ChatPage() {
                                             <div className="chatx-bubble-files">
                                                 {msg.files.map((file, i) => (
                                                     <div key={i} className="chatx-bubble-file">
-                                                        {file.preview ? (
-                                                            <img
-                                                                src={file.preview}
+                                                        {file.isImage && file.raw ? (
+                                                            <FilePreview
+                                                                file={file.raw}
                                                                 className="chatx-bubble-img"
-                                                                alt=""
                                                             />
                                                         ) : (
                                                             <div className="chatx-bubble-file-doc">
@@ -703,7 +588,7 @@ export default function ChatPage() {
                                 </div>
                             ))}
 
-                            {loading && (
+                            {pendingChat === activeChatId && loading && (
                                 <div className="chatx-chat-row chatx-ai">
                                     <div className="chatx-avatar">
                                         <Activity size={14} />
@@ -743,8 +628,8 @@ export default function ChatPage() {
                         )}
                         {files.map((file, index) => (
                             <div key={index} className="chatx-file-item">
-                                {file.preview ? (
-                                    <img src={file.preview} className="chatx-file-img" alt="" />
+                                {file.isImage && file.raw ? (
+                                    <FilePreview file={file.raw} className="chatx-file-img" />
                                 ) : (
                                     <div className="chatx-file-icon">
                                         <FileText size={18} />
@@ -758,7 +643,7 @@ export default function ChatPage() {
 
                                 <button
                                     className="chatx-close"
-                                    onClick={() => removeFile(index)}
+                                    onClick={() => setFiles([])}
                                 >
                                     <X size={16} />
                                 </button>
@@ -781,6 +666,7 @@ export default function ChatPage() {
                     ))}
                 </div>
 
+                {uploadError && <div role="alert">{uploadError}</div>}
                 {/* INPUT */}
                 <div className="chatx-inputbar">
                     <div className="chatx-upload-wrapper">
@@ -797,13 +683,12 @@ export default function ChatPage() {
 
                                 <label className="chatx-upload-item">
                                     <FileUp size={16} />
-                                    <span className="chatx-upload-text">Upload DICOM, PDF, Image</span>
+                                    <span className="chatx-upload-text">DICOM, PNG, JPEG (16 MiB)</span>
 
                                     <input
                                         ref={fileInputRef}
                                         type="file"
-                                        multiple
-                                        accept=".pdf,image/*,.dcm"
+                                        accept=".png,.jpg,.jpeg,.dcm"
                                         onChange={(e) => {
                                             handleUpload(e);
                                             setShowUpload(false);
@@ -839,8 +724,9 @@ export default function ChatPage() {
 
                     <button
                         className="chatx-send-btn"
-                        onClick={sendMessage}
-                        disabled={loading}
+                        onClick={() => sendMessage()}
+                        aria-label="Kirim pesan"
+                        disabled={!canSend || (!message.trim() && !files.length)}
                     >
                         <Send size={18} />
                     </button>

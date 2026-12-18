@@ -3,7 +3,7 @@ const axios = require("axios");
 const { pipeline } = require("node:stream/promises");
 const { getConfig } = require("../config/env");
 const { safeMethods } = require("../services/auth");
-const { hasUniqueStudy } = require("../services/orthancClient");
+const { hasUniqueStudy } = require("../services/integrations/orthancClient");
 
 const UID = /^(0|[1-9]\d*)(\.(0|[1-9]\d*))+$/;
 const isUid = (value) => typeof value === "string" && value.length <= 64 && UID.test(value);

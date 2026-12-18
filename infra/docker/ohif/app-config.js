@@ -1,14 +1,21 @@
 window.config = {
   routerBasename: "/ohif/",
   showStudyList: true,
-  extensions: [
-    "@ohif/extension-default",
-    "@ohif/extension-cornerstone",
-    "@ohif/extension-dicom-video",
-    "@ohif/extension-dicom-pdf",
-  ],
-  modes: ["@ohif/mode-basic"],
-  customizationService: {},
+  extensions: [],
+  modes: [],
+  customizationService: {
+    global: [
+      '@ohif/extension-default.customizationModule.theme',
+      '@ohif/extension-default.customizationModule.vismedAIChat',
+    ],
+    mode: {
+      '*': {
+        rightPanels: {
+          $unshift: ['@ohif/extension-default.panelModule.vismedAIChat'],
+        },
+      },
+    },
+  },
   showWarningMessageForCrossOrigin: true,
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
