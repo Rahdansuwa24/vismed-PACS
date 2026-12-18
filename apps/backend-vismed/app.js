@@ -19,6 +19,7 @@ const { createAuthRouter } = require("./routes/auth");
 const { createDicomwebRouter } = require("./routes/dicomweb");
 const { createPatientPortalRouter } = require("./routes/patientPortal");
 const aiRouter = require("./routes/ai");
+const { createAgentProxy } = require("./services/integrations/agentProxy");
 const simulateRouter = require("./routes/simulate");
 
 const config = getConfig();
@@ -44,6 +45,12 @@ app.get("/healthz", (_req, res) => res.sendStatus(200));
 app.use("/dicom-web", createDicomwebRouter({ auth }));
 app.use("/pacs/patient-dicomweb", createDicomwebRouter({ auth, scoped: true }));
 app.use("/auth", express.json({ limit: "8kb" }), createAuthRouter(auth));
+const clinical = auth.requireRole("RADIOGRAPHER", "DOCTOR");
+const radiographer = auth.requireRole("RADIOGRAPHER");
+const clinicalPolicy = (req, res, next, writeAccess = radiographer) => auth.sameOrigin(req, res, () =>
+  (req.method === "GET" || req.method === "HEAD" ? clinical : writeAccess)(req, res, next));
+app.use("/agent", (req, res, next) => clinicalPolicy(req, res, next, clinical),
+  express.raw({ type: () => true, limit: config.requestBodyLimit }), createAgentProxy());
 app.use(express.json({ limit: config.requestBodyLimit }));
 app.use(
   express.urlencoded({
@@ -51,8 +58,6 @@ app.use(
     limit: config.requestBodyLimit,
   })
 );
-const clinical = auth.requireRole("RADIOGRAPHER", "DOCTOR");
-const radiographer = auth.requireRole("RADIOGRAPHER");
 app.get("/ohif/app-config.js", clinical, async (req, res, next) => {
   try {
     const file = process.env.VISMED_OHIF_CONFIG_FILE || path.resolve(__dirname, "../../infra/docker/ohif/app-config.js");
@@ -64,8 +69,6 @@ app.get("/ohif/app-config.js", clinical, async (req, res, next) => {
     next(error);
   }
 });
-const clinicalPolicy = (req, res, next) => auth.sameOrigin(req, res, () =>
-  (req.method === "GET" || req.method === "HEAD" ? clinical : radiographer)(req, res, next));
 const digest = (value) => createHash("sha256").update(value).digest();
 const serviceOnly = (req, res, next) => {
   const secret = process.env.VISMED_INTERNAL_TOKEN;

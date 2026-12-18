@@ -156,6 +156,7 @@ services:
   backend-vismed:
     build: ./apps/backend-vismed
     restart: unless-stopped
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       postgres-pacs:
         condition: service_healthy
@@ -180,6 +181,7 @@ services:
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
       AI_CHAT_FALLBACK_MODEL: ${AI_CHAT_FALLBACK_MODEL:-}
       AI_CHAT_TIMEOUT_MS: ${AI_CHAT_TIMEOUT_MS:-}
+      VISMED_AGENT_URL: ${VISMED_AGENT_URL:-http://vismed-agent:4111}
       VISMED_AI_URL: http://backend-vismed:3000/ai/dicom-analysis
       REQUEST_BODY_LIMIT: ${REQUEST_BODY_LIMIT:-50mb}
       MAX_VIDEO_UPLOAD_BYTES: ${MAX_VIDEO_UPLOAD_BYTES:-524288000}
