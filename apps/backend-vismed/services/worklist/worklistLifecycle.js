@@ -1,8 +1,8 @@
 const { randomUUID } = require("node:crypto");
-const { getBodyValue } = require("../utils/requestHelpers");
-const { REQUIRED_MWL_FIELDS, validateModality } = require("../controllers/worklistController");
+const { getBodyValue } = require("../../utils/requestHelpers");
+const { REQUIRED_MWL_FIELDS, validateModality } = require("../../controllers/worklistController");
 const { createWorklistStore } = require("./worklistStore");
-const { createMwlInGateway, deleteMwlInGateway, runMwlHousekeeping } = require("./gatewayClient");
+const { createMwlInGateway, deleteMwlInGateway, runMwlHousekeeping } = require("../integrations/gatewayClient");
 
 const DEMOGRAPHICS = ["patientID", "patientName", "birthDate", "sex"];
 const SCHEDULING = ["accessionNumber", "procedureCode", "modality", "aet", "room",

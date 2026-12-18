@@ -1766,3 +1766,7 @@ body:has(.chatx-root) .chatx-root .chatx-sidebar {
   background: linear-gradient(145deg, #f7fbfc, #edf3f7);
   border-color: #cbdce3;
 }
+
+.chatx-model { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; margin-right: 1rem; }
+.chatx-model select { max-width: 32vw; font: inherit; }
+.chatx-send-btn:disabled { opacity: 0.5; cursor: default; }

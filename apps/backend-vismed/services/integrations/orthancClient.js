@@ -1,5 +1,5 @@
 const axios = require("axios");
-const { getConfig, requirePacsUrl } = require("../config/env");
+const { getConfig, requirePacsUrl } = require("../../config/env");
 
 /**
  * List study IDs from the configured Orthanc PACS endpoint.

@@ -1,4 +1,4 @@
-const { getConfig } = require("../config/env");
+const { getConfig } = require("../../config/env");
 
 /**
  * Create an optional MySQL simulation client for RIS worklist persistence.

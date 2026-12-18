@@ -41,6 +41,7 @@ test("normalizeStudyIdentifiers distinguishes UID from Orthanc study ID", () => 
 
 test("POST /api/decode-dicom/onnx-analyze orchestrates decode + ONNX without invoking legacy AI callback", async (t) => {
   let aiCallbacks = 0;
+  let aiPayload;
   let visionCalls = 0;
   let orthancCalls = 0;
   let visionShouldFail = false;
@@ -121,7 +122,8 @@ test("POST /api/decode-dicom/onnx-analyze orchestrates decode + ONNX without inv
         VISION_SERVICE_URL: visionUrl,
       },
       extractor: (payload) => extractorOverride(payload),
-      postToAi: async () => {
+      postToAi: async (url, payload) => {
+        aiPayload = payload;
         aiCallbacks += 1;
         return { legacy: true };
       },
@@ -211,5 +213,7 @@ test("POST /api/decode-dicom/onnx-analyze orchestrates decode + ONNX without inv
   });
   assert.equal(legacyRes.status, 200);
   assert.equal(aiCallbacks, 1);
+  assert.doesNotMatch(aiPayload.prompt, /Tuberculosis|91\s*%/);
+  assert.equal(aiPayload.onnxResult.analyzedFiles[0].findings[1].confidence, 0.91);
   assert.deepEqual(legacyRes.data.aiResponse, { legacy: true });
 });

@@ -9,7 +9,7 @@ const { createWorklistController } = require("../controllers/worklistController"
 const { createMwlRouter } = require("../routes/mwl");
 const { createPacsRouter } = require("../routes/pacs");
 const { createSimulateRouter } = require("../routes/simulate");
-const { createSimDbClient } = require("../services/simDb");
+const { createSimDbClient } = require("../services/worklist/simDb");
 
 function listen(server) {
   return new Promise((resolve, reject) => {

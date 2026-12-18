@@ -175,7 +175,11 @@ services:
       DICOM_EXTRACTOR_URL: http://dicom-gateway:4000/api/decode-dicom
       DICOM_ANALYSIS_URL: http://dicom-gateway:4000/api/decode-dicom/study-analysis
       DICOM_BRIDGE_URL: http://dicom-gateway:4000/dicom-mcp
-      OLLAMA_HOST: http://dicom-gateway:4000/api/ollama
+      AI_CHAT_BASE_URL: ${AI_CHAT_BASE_URL:-}
+      AI_CHAT_API_KEY: ${AI_CHAT_API_KEY:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
+      AI_CHAT_FALLBACK_MODEL: ${AI_CHAT_FALLBACK_MODEL:-}
+      AI_CHAT_TIMEOUT_MS: ${AI_CHAT_TIMEOUT_MS:-}
       VISMED_AI_URL: http://backend-vismed:3000/ai/dicom-analysis
       REQUEST_BODY_LIMIT: ${REQUEST_BODY_LIMIT:-50mb}
       MAX_VIDEO_UPLOAD_BYTES: ${MAX_VIDEO_UPLOAD_BYTES:-524288000}

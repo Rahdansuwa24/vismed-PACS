@@ -1,6 +1,6 @@
 const { getConfig } = require("../config/env");
-const { requestStudyAnalysis } = require("../services/gatewayClient");
-const { findStudiesByPatientId } = require("../services/orthancClient");
+const { requestStudyAnalysis } = require("../services/integrations/gatewayClient");
+const { findStudiesByPatientId } = require("../services/integrations/orthancClient");
 const { sendUpstreamError } = require("../utils/requestHelpers");
 
 /**

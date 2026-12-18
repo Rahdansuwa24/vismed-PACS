@@ -2,7 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
-function createWorklistStore(directory = process.env.MWL_STORE_DIR || path.join(__dirname, "../tmp/mwl")) {
+function createWorklistStore(directory = process.env.MWL_STORE_DIR || path.join(__dirname, "../../tmp/mwl")) {
   const file = path.join(directory, "worklist.json");
   let queue = Promise.resolve();
 

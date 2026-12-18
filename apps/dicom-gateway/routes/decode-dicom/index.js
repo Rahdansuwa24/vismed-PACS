@@ -428,7 +428,7 @@ async function analyzeWithOnnx(
   }
 }
 
-function buildAnalysisPrompt(userPrompt, decodedStudy, onnxFindingsText) {
+function buildAnalysisPrompt(userPrompt, decodedStudy) {
   const prompt =
     userPrompt ||
     "Berikan kesimpulan hasil pemeriksaan dari study DICOM ini berdasarkan metadata dan gambar yang tersedia.";
@@ -439,7 +439,6 @@ function buildAnalysisPrompt(userPrompt, decodedStudy, onnxFindingsText) {
     "Gunakan konteks DICOM berikut sebagai dasar analisis.",
     decodedStudy.contextText || "",
     "",
-    onnxFindingsText ? `Hasil Temuan Analisis AI Vision (ONNX):\n${onnxFindingsText}\n` : "",
     "Tulis jawaban dalam bahasa Indonesia. Jelaskan temuan visual yang tampak, keterbatasan analisis AI, dan jangan menyatakan diagnosis final tanpa validasi dokter/radiolog.",
   ].join("\n");
 }
@@ -708,7 +707,7 @@ function createDecodeDicomRouter({
 
       const { aiChatbotUrl } = getRuntimeConfig(env);
       const aiUrl = req.body?.aiUrl || aiChatbotUrl;
-      const prompt = buildAnalysisPrompt(req.body?.prompt, decodedStudy, onnxFindingsText);
+      const prompt = buildAnalysisPrompt(req.body?.prompt, decodedStudy);
 
       const aiPayload = {
         prompt,
