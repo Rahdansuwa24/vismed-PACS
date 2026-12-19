@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import axios from "axios";
 import PatientAccessModal from "./components/PatientAccessModal";
+import logo from "../../assets/vismed-logo.png";
 import "./patient-access.css";
 
 const PORTAL = "/pacs/patient-view";
@@ -50,6 +51,7 @@ export default function PatientViewerPage() {
   const [reportBusy, setReportBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [registrationCode, setRegistrationCode] = useState("");
   const [refreshReport, setRefreshReport] = useState(0);
 
   useEffect(() => {
@@ -95,10 +97,12 @@ export default function PatientViewerPage() {
     setBusy(true);
     setError("");
     setNotice("");
+    setRegistrationCode("");
     try {
       if (register) {
         const { data } = await axios.post("/auth/register", values);
-        setNotice(`Kode pendaftaran: ${data.registrationCode}. Tunjukkan kode ini kepada petugas saat verifikasi identitas.`);
+        setNotice("Tunjukkan kode pendaftaran ini kepada petugas saat verifikasi identitas:");
+        setRegistrationCode(data.registrationCode || "");
       } else {
         await axios.post("/auth/login", { kind: "patient", username: values.patientID, password: values.password });
         setPortal((await axios.get(PORTAL)).data);
@@ -140,17 +144,67 @@ export default function PatientViewerPage() {
     } finally { setBusy(false); }
   }
 
+  if (loading) {
+    return (
+      <main className="access-page access-page-auth">
+        <header className="access-header">
+          <Link to="/" className="access-brand-link" aria-label="Visual Medical, Beranda">
+            <img src={logo} alt="Visual Medical" className="access-brand-logo" width="36" height="36" />
+            <span>Visual Medical</span>
+          </Link>
+          <nav className="access-nav" aria-label="Navigasi akses">
+            <Link to="/" className="access-nav-link">Beranda</Link>
+            <Link to="/login" className="access-nav-link">Login pegawai</Link>
+          </nav>
+        </header>
+        <p role="status" className="access-loading">Memuat sesi…</p>
+      </main>
+    );
+  }
+
+  if (!portal) {
+    return (
+      <main className="access-page access-page-auth">
+        <header className="access-header">
+          <Link to="/" className="access-brand-link" aria-label="Visual Medical, Beranda">
+            <img src={logo} alt="Visual Medical" className="access-brand-logo" width="36" height="36" />
+            <span>Visual Medical</span>
+          </Link>
+          <nav className="access-nav" aria-label="Navigasi akses">
+            <Link to="/" className="access-nav-link">Beranda</Link>
+            <Link to="/login" className="access-nav-link">Login pegawai</Link>
+          </nav>
+        </header>
+        <PatientAccessModal
+          submit={authenticate}
+          busy={busy}
+          error={error}
+          notice={notice}
+          registrationCode={registrationCode}
+          onModeChange={() => { setError(""); setNotice(""); setRegistrationCode(""); }}
+        />
+      </main>
+    );
+  }
+
   return <main className="access-page">
-    <header><Link to="/">Beranda</Link><Link to="/login">Login pegawai</Link></header>
-    <h1>Portal pasien</h1>
-    {error && <p role="alert" className="access-error">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
-    {loading ? <p role="status">Memuat sesi…</p> : !portal ? (
-      <PatientAccessModal submit={authenticate} busy={busy} />
-    ) : <>
+    <div className="access-container">
+      <header className="access-header access-header-portal">
+        <Link to="/" className="access-brand-link" aria-label="Visual Medical, Beranda">
+          <img src={logo} alt="Visual Medical" className="access-brand-logo" width="36" height="36" />
+          <span>Visual Medical</span>
+        </Link>
+        <nav className="access-nav" aria-label="Navigasi portal pasien">
+          <Link to="/" className="access-nav-link">Beranda</Link>
+          <Link to="/login" className="access-nav-link">Login pegawai</Link>
+        </nav>
+      </header>
+      <h1 className="access-page-title">Portal pasien</h1>
+      {error && <p role="alert" className="access-alert access-alert-error">Perhatian: {error}</p>}
+      {notice && <p role="status" className="access-alert access-alert-status">{notice}</p>}
       <section className="access-panel">
         <div className="access-actions"><h2>Pemeriksaan</h2>
-          <button type="button" className="access-secondary" onClick={logout} disabled={busy}>Keluar</button>
+          <button type="button" className="access-btn-secondary" onClick={logout} disabled={busy}>Keluar</button>
         </div>
         {!portal.studies.length ? <p>Belum ada pemeriksaan yang dapat diakses.</p> : <label>Pilih pemeriksaan
           <select value={selected} disabled={busy} onChange={(event) => {
@@ -164,21 +218,21 @@ export default function PatientViewerPage() {
           </select>
         </label>}
         {selected && <div className="access-actions">
-          {portal.viewerEnabled ? <button disabled={busy} type="button" onClick={openViewer}>
+          {portal.viewerEnabled ? <button className="access-btn-primary" disabled={busy} type="button" onClick={openViewer}>
             {viewerExpired ? "Perbarui akses citra" : "Buka citra"}
           </button> : <p>Viewer citra pasien belum tersedia.</p>}
-          {viewerExpired && <p role="status">Akses citra telah kedaluwarsa.</p>}
+          {viewerExpired && <p role="status" className="access-alert access-alert-warn">Akses citra telah kedaluwarsa.</p>}
         </div>}
       </section>
       {viewer && <iframe className="access-frame" title="Citra pemeriksaan" src={viewer.url} referrerPolicy="no-referrer" />}
       {selected && <section className="access-panel">
         <div className="access-actions"><h2>Hasil dokter</h2>
-          {sr?.status === "unavailable" && <button type="button" onClick={() => {
+          {sr?.status === "unavailable" && <button className="access-btn-secondary" type="button" onClick={() => {
             setReportBusy(true); setSr(null); setRefreshReport((value) => value + 1);
           }}>Muat ulang</button>}
         </div>
         {reportBusy ? <p role="status">Memuat laporan…</p> : <Report sr={sr} />}
       </section>}
-    </>}
+    </div>
   </main>;
 }
