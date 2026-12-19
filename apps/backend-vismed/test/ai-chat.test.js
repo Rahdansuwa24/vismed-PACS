@@ -131,19 +131,52 @@ test("VisMed chat HTTP contract", async t => {
     const empty = await search();
     assert.equal(empty.status, 200);
     assert.match((await empty.json()).response, /tidak ditemukan/);
-    studies = ["first", "second"].map((id, index) => ({
-      ID: id,
-      MainDicomTags: { StudyInstanceUID: "1.2.3.4.5.6." + index, Modality: "CT" },
+    const dates = Array.from({ length: 16 }, (_, index) => `202612${String(index + 1).padStart(2, "0")}`);
+    dates[1] = undefined;
+    dates[15] = "2026-12-16";
+    studies = dates.map((studyDate, index) => ({
+      ID: `study-${index}`,
+      MainDicomTags: {
+        StudyInstanceUID: "1.2.3.4.5.6." + index,
+        StudyDate: studyDate,
+        Modality: index % 2 ? "CT" : "",
+        StudyDescription: index % 2 ? `Deskripsi uji ${index}` : "",
+      },
       PatientMainDicomTags: { PatientName: "CONTOH^UJI", PatientID: "test-id" },
-      Series: ["series-test"],
+      Series: index % 2 ? ["series-test"] : [],
     }));
     const ambiguous = await search();
     assert.equal(ambiguous.status, 200);
     const data = await ambiguous.json();
     assert.equal(data.disambiguationRequired, true);
-    assert.deepEqual(data.candidates.map(candidate => candidate.orthancStudyId), ["first", "second"]);
-    assert.equal(data.candidates[0].patientName, "Contoh Uji");
+    assert.equal(
+      data.response,
+      "Ditemukan 16 pemeriksaan untuk Contoh Uji (ID: test-id). Silakan pilih salah satu pemeriksaan pada kartu di bawah untuk dianalisis."
+    );
+    assert.doesNotMatch(data.response, /\n|Pemeriksaan \d+:|\[STUDY_CANDIDATE:/i);
+    const descending = [...studies.slice(2).reverse(), studies[0], studies[1]];
+    assert.deepEqual(data.candidates, descending.map(study => ({
+      orthancStudyId: study.ID,
+      patientName: "Contoh Uji",
+      patientId: "test-id",
+      ...(study.MainDicomTags.StudyDate && { studyDate: study.MainDicomTags.StudyDate }),
+      modality: study.MainDicomTags.Modality,
+      studyDescription: study.MainDicomTags.StudyDescription,
+      seriesCount: study.Series.length,
+    })));
     assert.deepEqual(data.viewerLinks, []);
+
+    const neutralResponse = "Ditemukan 16 pemeriksaan yang cocok. Silakan pilih salah satu pemeriksaan pada kartu di bawah.";
+    for (const patient of [
+      { PatientName: "CONTOH^UJI", PatientID: "other-id" },
+      { PatientName: "CONTOH^LAIN", PatientID: "test-id" },
+      { PatientName: "CONTOH^UJI" },
+    ]) {
+      studies[0].PatientMainDicomTags = patient;
+      const mixed = await search();
+      assert.equal(mixed.status, 200);
+      assert.equal((await mixed.json()).response, neutralResponse);
+    }
     assert.equal(calls.length, count);
   });
   await t.test("a single matching study supplies its OHIF link in the response", async () => {

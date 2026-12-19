@@ -30,27 +30,18 @@ function buildStudyDisambiguationResponse(dicomContext) {
     return null;
   }
 
-  const lines = [
-    "Saya menemukan lebih dari satu studi untuk pasien tersebut.",
-    "Silakan pilih salah satu pemeriksaan berikut untuk dianalisis:",
-    "",
-  ];
+  const patientName = normalizeDicomPersonName(candidates[0].patientName);
+  const patientId = String(candidates[0].patientId ?? "").trim();
+  const samePatient = patientName && patientId && candidates.every((study) =>
+    normalizeDicomPersonName(study.patientName) === patientName &&
+    String(study.patientId ?? "").trim() === patientId
+  );
+  const studyCount = `Ditemukan ${candidates.length} pemeriksaan`;
+  const chooseStudy = "Silakan pilih salah satu pemeriksaan pada kartu di bawah";
 
-  candidates.forEach((study, index) => {
-    lines.push(`Pemeriksaan ${index + 1}:`);
-    lines.push(
-      `Nama pasien: ${formatValue(normalizeDicomPersonName(study.patientName))}`
-    );
-    lines.push(`ID pasien: ${formatValue(study.patientId)}`);
-    lines.push(`Tanggal studi: ${formatDicomDate(study.studyDate)}`);
-    lines.push(`Modalitas: ${formatValue(study.modality)}`);
-    lines.push(`Deskripsi studi: ${formatValue(study.studyDescription)}`);
-    lines.push(`Jumlah seri: ${formatValue(study.seriesCount)}`);
-    lines.push(`[STUDY_CANDIDATE:${study.orthancStudyId}]`);
-    lines.push("");
-  });
-
-  return lines.join("\n").trim();
+  return samePatient
+    ? `${studyCount} untuk ${patientName} (ID: ${patientId}). ${chooseStudy} untuk dianalisis.`
+    : `${studyCount} yang cocok. ${chooseStudy}.`;
 }
 
 function buildImageAvailabilityLine(prompt, viewerLinks) {

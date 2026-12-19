@@ -57,6 +57,11 @@ function filterStudyHistory(prompt, conversationHistory) {
   return conversationHistory;
 }
 
+function studyDateSortKey(studyDate) {
+  const date = String(studyDate ?? "").trim().replaceAll("-", "");
+  return /^\d{8}$/.test(date) ? date : "";
+}
+
 async function chat({ prompt, model, history, images, onnxResult, domain, uploadedTempFiles }) {
   const answerLevel = detectAnswerLevel(prompt);
   const conversationHistory = filterStudyHistory(prompt, history);
@@ -104,6 +109,9 @@ async function chat({ prompt, model, history, images, onnxResult, domain, upload
       studyDescription: c.studyDescription,
       seriesCount: c.seriesCount,
     }));
+    candidatesForFrontend.sort((a, b) =>
+      studyDateSortKey(b.studyDate).localeCompare(studyDateSortKey(a.studyDate))
+    );
 
     return {
       response: disambiguationResponse,

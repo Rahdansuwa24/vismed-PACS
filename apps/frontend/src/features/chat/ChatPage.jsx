@@ -52,6 +52,77 @@ async function postChat({ prompt, history, model, files, domain, signal }) {
 }
 
 const emptyMessages = [];
+const visibleStudyCount = 5;
+const studyDateFormatter = new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit", month: "long", year: "numeric", timeZone: "UTC",
+});
+
+function formatStudyDate(studyDate) {
+    const dateText = String(studyDate ?? "").trim()
+        .replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+    const date = new Date(`${dateText}T00:00:00Z`);
+    return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateText
+        ? "Tidak tersedia"
+        : studyDateFormatter.format(date);
+}
+
+function restoreChatMessage(msg) {
+    if (!msg?.disambiguationRequired || !msg.candidates?.length ||
+        !msg.text?.startsWith("Saya menemukan lebih dari satu studi") ||
+        !msg.text.includes("[STUDY_CANDIDATE:")) {
+        return msg;
+    }
+
+    return {
+        ...msg,
+        text: `Ditemukan ${msg.candidates.length} pemeriksaan yang cocok. Silakan pilih salah satu pemeriksaan pada kartu di bawah.`,
+        candidates: [...msg.candidates].sort((a, b) =>
+            String(b.studyDate ?? "").replaceAll("-", "")
+                .localeCompare(String(a.studyDate ?? "").replaceAll("-", ""))
+        ),
+    };
+}
+
+function StudyCandidates({ candidates, expanded, canSend, onSelect, onToggle }) {
+    const visibleCandidates = expanded ? candidates : candidates.slice(0, visibleStudyCount);
+    const remainingCount = candidates.length - visibleStudyCount;
+    const first = candidates[0];
+    const hasMultiplePatients = candidates.some(c =>
+        c.patientName !== first.patientName || c.patientId !== first.patientId
+    );
+
+    return (
+        <div className="chatx-candidates">
+            {visibleCandidates.map((c, ci) => (
+                <button
+                    key={c.orthancStudyId || c.studyInstanceUid || ci}
+                    type="button"
+                    className="chatx-candidate-btn"
+                    onClick={() => onSelect(c)}
+                    disabled={!canSend}
+                >
+                    <Stethoscope size={16} aria-hidden="true" />
+                    <span className="chatx-candidate-details">
+                        <strong>Tanggal studi: {formatStudyDate(c.studyDate)}</strong>
+                        {hasMultiplePatients && (c.patientName || c.patientId) && (
+                            <span>Pasien: {c.patientName}{c.patientName && c.patientId ? " · " : ""}{c.patientId && `ID: ${c.patientId}`}</span>
+                        )}
+                        {c.studyDescription?.trim() && <span>Deskripsi: {c.studyDescription}</span>}
+                        <span className="chatx-candidate-meta">
+                            {c.modality?.trim() && <span>Modalitas: {c.modality}</span>}
+                            <span>Jumlah seri: {c.seriesCount ?? "Tidak tersedia"}</span>
+                        </span>
+                    </span>
+                </button>
+            ))}
+            {remainingCount > 0 && (
+                <button type="button" className="chatx-showmore-btn" aria-expanded={expanded} onClick={onToggle}>
+                    {expanded ? "Tampilkan lebih sedikit" : `Tampilkan lebih banyak (${remainingCount} lagi)`}
+                </button>
+            )}
+        </div>
+    );
+}
 
 export default function ChatPage() {
     const navigate = useNavigate();
@@ -84,7 +155,11 @@ export default function ChatPage() {
     const [chats, setChats] = useState(() => {
         try {
             const saved = JSON.parse(localStorage.getItem("chat_history"));
-            return Array.isArray(saved) ? saved.filter(chat => Array.isArray(chat?.messages)) : [];
+            return Array.isArray(saved)
+                ? saved.filter(chat => Array.isArray(chat?.messages)).map(chat => ({
+                    ...chat, messages: chat.messages.map(restoreChatMessage),
+                }))
+                : [];
         } catch { return []; }
     });
     const [activeChatId, setActiveChatId] = useState(chats[0]?.id ?? null);
@@ -531,39 +606,16 @@ export default function ChatPage() {
                                                 {renderMessageText(msg.text)}
                                             </div>
                                         )}
-                                        {/* Interactive study candidate buttons */}
                                         {msg.disambiguationRequired && Array.isArray(msg.candidates) && msg.candidates.length > 0 && (
-                                            <div className="chatx-candidates">
-                                                {(msg.expanded ? msg.candidates : msg.candidates.slice(0, 3)).map((c, ci) => (
-                                                    <button
-                                                        key={ci}
-                                                        className="chatx-candidate-btn"
-                                                        onClick={() => sendMessage(c)}
-                                                        disabled={!canSend}
-                                                    >
-                                                        <Stethoscope size={14} />
-                                                        <span>
-                                                            <strong>{c.studyDescription || c.modality || "Studi"}</strong>
-                                                            <br />
-                                                            {c.studyDate
-                                                                ? new Date(c.studyDate.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3")).toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" })
-                                                                : "-"}
-                                                            {c.modality ? ` · ${c.modality}` : ""}
-                                                            {c.seriesCount ? ` · ${c.seriesCount} seri` : ""}
-                                                        </span>
-                                                    </button>
-                                                ))}
-                                                {msg.candidates.length > 3 && (
-                                                    <button
-                                                        className="chatx-showmore-btn"
-                                                        onClick={() => {
-                                                            updateChatMessages(activeChatId, messages.map((item, i) => i === index ? { ...item, expanded: !item.expanded } : item));
-                                                        }}
-                                                    >
-                                                        {msg.expanded ? "Tampilkan Lebih Sedikit" : `Tampilkan Lebih Banyak (${msg.candidates.length - 3} lagi)`}
-                                                    </button>
-                                                )}
-                                            </div>
+                                            <StudyCandidates
+                                                candidates={msg.candidates}
+                                                expanded={Boolean(msg.expanded)}
+                                                canSend={canSend}
+                                                onSelect={sendMessage}
+                                                onToggle={() => {
+                                                    updateChatMessages(activeChatId, messages.map((item, i) => i === index ? { ...item, expanded: !item.expanded } : item));
+                                                }}
+                                            />
                                         )}
                                         {msg.files && msg.files.length > 0 && (
                                             <div className="chatx-bubble-files">

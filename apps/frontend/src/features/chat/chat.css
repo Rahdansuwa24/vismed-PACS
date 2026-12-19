@@ -613,7 +613,7 @@
 
 .chatx-candidate-btn {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   background: rgba(0, 194, 168, 0.08);
   border: 1px solid rgba(0, 194, 168, 0.3);
@@ -640,16 +640,24 @@
   cursor: not-allowed;
 }
 
-.chatx-candidate-btn span {
-  line-height: 1.5;
-  font-size: 13px;
+.chatx-candidate-btn > svg {
+  flex: none;
+  margin-top: 2px;
 }
 
-.chatx-candidate-btn strong {
-  display: block;
-  color: #00e0c7;
-  font-size: 13px;
-  margin-bottom: 2px;
+.chatx-candidate-details {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.chatx-candidate-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  color: var(--chat-muted);
 }
 
 /* ================= DOMAIN SELECTOR ================= */
@@ -732,8 +740,8 @@
 
 .chatx-showmore-btn {
   background: transparent;
-  border: 1px dashed rgba(0, 194, 168, 0.4);
-  color: #00e0c7;
+  border: 1px solid var(--chat-line);
+  color: var(--chat-ink);
   border-radius: 8px;
   padding: 6px 12px;
   font-size: 12px;
@@ -744,9 +752,8 @@
 }
 
 .chatx-showmore-btn:hover {
-  background: rgba(0, 194, 168, 0.1);
-  border-color: #00c2a8;
-  color: #fff;
+  background: var(--chat-soft);
+  border-color: #008f7c;
 }
 
 /* ================= THEME TOGGLE BUTTON ================= */
@@ -1418,7 +1425,7 @@
 }
 
 :is(.chatx-root:not(.light), .chatx-root.light) .chatx-candidate-btn strong {
-  color: #008f7c;
+  color: var(--chat-ink);
 }
 
 :is(.chatx-root:not(.light), .chatx-root.light) .chatx-bubble-file {
@@ -1434,7 +1441,8 @@
     .chatx-send-btn,
     .chatx-upload-btn,
     .chatx-suggestion-chip,
-    .chatx-candidate-btn
+    .chatx-candidate-btn,
+    .chatx-showmore-btn
   ):focus-visible {
   outline: 3px solid rgba(0, 162, 143, 0.28);
   outline-offset: 2px;
