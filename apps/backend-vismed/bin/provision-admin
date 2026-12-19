@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 const { readFileSync } = require("node:fs");
-const { createWorklistRuntime } = require("../services/worklistRuntime");
+const { createWorklistRuntime } = require("../services/worklist/worklistRuntime");
 const { addStaff, normalizeUsername } = require("../services/auth");
 
 async function provision() {
