@@ -4,6 +4,7 @@
 !app.js
 !bin/
 !config/
+!db/
 !controllers/
 !middleware/
 !routes/
